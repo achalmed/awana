@@ -34,12 +34,14 @@ más, CMYK con el perfil del papel real, textos a 4 mm o más del corte, y se en
 
 Un solo archivo con módulos en la cabecera del script: `E.State`, `E.History` (instantáneas y autoguardado),
 `E.Render`, `E.View`, `E.Input`, `E.Color`, `E.Pal`, `E.Panels`, `E.Props`, `E.Layers`, `E.Tpl`, `E.Export`,
-`E.SvgEditable`, `E.SvgImport`, `E.Keys`. `editor-avanzado.js` añade `E.Avz` sobre ese modelo (paneles por
+`E.SvgEditable`, `E.SvgImport`, `E.Vivo` (los cambios de otra persona, en vivo: ver
+`identidad-visual/editor/servidor/README.md` §Dos personas en la misma pieza), `E.Keys`.
+`editor-avanzado.js` añade `E.Avz` sobre ese modelo (paneles por
 `E.Panels.registrar`, secciones de Diseño por `E.Avz.propsExtra`, tira por `E.Avz.tiraPaginas`) sin tipos de
 objeto nuevos; los marcos con forma son imágenes con `mask:"path"` y `maskD` (trazado 0..100), que pintan igual el
 lienzo, el canvas de exportación y el SVG editable.
 
-- **Añadir una plantilla**: un objeto `{cat, name, make(){ return B("<paleta>")…done() }}` en `E.Tpl`. Después,
+- **Añadir una plantilla**: un objeto `{cat, name, make(){ return B("<paleta>")…done() }}` en `E.Tpl`. «Pronunciamiento institucional · A4» usa el perfil para titular, cargo, despacho y logotipo; la foto queda como marco editable y vacío hasta elegir una imagen oficial. El PDF se exporta con las opciones existentes. Después,
   `generar.py actualizar --aplicar` (adaptadores de Unancha) la lleva también a Inkscape.
 - **Añadir una paleta**: una entrada en `FAMILIAS` (variantes `[fondo, acento]`); `PALETAS` conserva los roles
   base con que se construyen las plantillas.

@@ -191,7 +191,7 @@ const Inicio=(()=>{
     return out;
   }
   function tarjeta(it,extra){
-    return `<button class="av-tarjeta" data-clave="${esc(it.clave)}" title="${esc(it.nombre)}${it.desc?" — "+esc(it.desc):""}">
+    return `<button class="av-tarjeta" data-clave="${esc(it.clave)}" title="${esc(it.nombre)}${it.desc?" · "+esc(it.desc):""}">
       <span class="av-tarjeta__img" style="aspect-ratio:${it.w}/${it.h}"><img alt="" loading="lazy"></span>
       <span class="av-tarjeta__nom">${esc(it.nombre)}</span><span class="av-tarjeta__meta">${esc(extra||"")}</span></button>`;
   }
@@ -268,7 +268,11 @@ const Inicio=(()=>{
   }
   function abrir(){ pintar(); }
   function cerrar(){ const c=document.getElementById("av-inicio"); if(c){ c.classList.remove("on"); c.innerHTML=""; } }
-  return {abrir,cerrar};
+  /* La lista de «Mis ediciones» cambió por debajo (el servidor la unió con la de otra pestaña, E.Store):
+     si el Inicio está abierto, sus galerías se repintan sin tocar la búsqueda ni los filtros. */
+  function refrescar(){ const c=document.getElementById("av-inicio"); if(c&&c.classList.contains("on")&&c.querySelector("#av-rec"))galerias(c); }
+  window.addEventListener("almacen:fusion",ev=>{ if(ev.detail&&ev.detail.clave==="identidad_editor_ediciones_v1")refrescar(); });
+  return {abrir,cerrar,refrescar};
 })();
 Avz.inicio=Inicio;
 
@@ -694,7 +698,7 @@ function elegirFoto(cb,titulo){
     c.querySelectorAll("#f-cats [data-c]").forEach(b=>b.onclick=()=>{ carpeta=b.dataset.c; pintar(); });
     const qq=q.toLowerCase(), vis=todas.filter(f=>(!carpeta||(f.carpeta||"General")===carpeta)&&(!qq||((f.name||"")+" "+(f.credito||"")+" "+(f.carpeta||"")).toLowerCase().includes(qq))).slice(0,240);
     const g=c.querySelector("#f-grid");
-    g.innerHTML=vis.length?vis.map((f,i)=>`<button class="av-foto" data-f="${i}" title="${esc(f.name)}${f.credito?" — "+esc(f.credito):""}"><img src="${esc(f.src)}" alt="" loading="lazy"></button>`).join("")
+    g.innerHTML=vis.length?vis.map((f,i)=>`<button class="av-foto" data-f="${i}" title="${esc(f.name)}${f.credito?" · "+esc(f.credito):""}"><img src="${esc(f.src)}" alt="" loading="lazy"></button>`).join("")
       :`<p class="est-nota">${todas.length?"Ninguna foto coincide.":"El banco está vacío: sube una foto del equipo."}</p>`;
     g.querySelectorAll("[data-f]").forEach(b=>b.onclick=async()=>{ const f=vis[+b.dataset.f];
       try{ const du=await E.Banco.fuenteADataURL(f.src); d.cerrar(); cb(du,f.credito?f.name+" · "+f.credito:f.name,f.credito||"",f.src); }
@@ -708,7 +712,7 @@ function ponerFotoEn(o,du,nombre,credito,origen){
   o.src=du; o.name=nombre||o.name;
   o.origen=origen&&!String(origen).startsWith("data:")?origen:""; o.mejora=null; o.ox=0; o.oy=0; o.scale=1;
   E.Render.one(o.id); E.Layers.refresh(); E.State.setSel([o.id]); E.History.snap("Reemplazar imagen");
-  toast("Foto en su marco ✓ — doble clic para recortar"+(credito?" · crédito: "+credito:""));
+  toast("Foto en su marco ✓; doble clic para recortar"+(credito?" · crédito: "+credito:""));
   E.Mejora.auto(o);
 }
 Avz.elegirFoto=elegirFoto;
@@ -824,7 +828,7 @@ let estilo=null;
 function colorDe(o){ return o.type==="text"?o.color:o.type==="shape"?(o.fill.type==="none"?o.stroke.c:o.fill.c1):o.type==="icon"?o.color:null; }
 function copiarEstilo(){ const o=E.State.selObjs()[0]; if(!o){ toast("Selecciona un elemento para copiar su estilo"); return; }
   estilo={type:o.type,opacity:o.opacity??1,color:colorDe(o),campos:Object.fromEntries((CAMPOS[o.type]||[]).map(k=>[k,deep(o[k]??null)]))};
-  toast("Estilo copiado — Ctrl+Alt+V para pegarlo"); E.Props.refresh(); }
+  toast("Estilo copiado: Ctrl+Alt+V para pegarlo"); E.Props.refresh(); }
 function pegarEstilo(){ if(!estilo){ toast("Primero copia un estilo (Ctrl+Alt+C)"); return; }
   const sel=E.State.selObjs(); if(!sel.length)return;
   sel.forEach(o=>{ o.opacity=estilo.opacity;
@@ -1190,7 +1194,7 @@ function iniciar(){
 }
 Avz.alArrancar=function(){
   if(Avz._arrancado)return; Avz._arrancado=true;
-  if(/tpl=/.test(location.hash))return;   // acceso directo a una plantilla: sin pantalla de inicio
+  if(/tpl=|edicion=/.test(location.hash))return;   // acceso directo a una plantilla o a una edición: sin pantalla de inicio
   Inicio.abrir();
 };
 Avz.inicioAbrir=()=>Inicio.abrir();

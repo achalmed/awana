@@ -39,7 +39,7 @@ MANIFIESTO = Manifiesto(
     necesita=("identidad.v1",),
     aprovecha=("medios.v2", "pegado.v1"),
     al_arrancar=[_preparar_base],
-    # «prensa.pieza_registrada» a las reglas de Qillqa, tras su commit.
+    # «prensa.pieza_registrada» y «prensa.pieza_estado» a las reglas de Qillqa, tras su commit.
     bandeja=BandejaSQL(SesionAwana, BANDEJA),
     ofrece={"piezas.v1": awana_contrato.PIEZAS_V1},
     resolutores={"pieza": awana_contrato.resolver_pieza},

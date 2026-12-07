@@ -32,7 +32,8 @@ PAGINAS = Path(__file__).resolve().parents[1] / "paginas"
 EDITOR = Editor(
     id="piezas", nombre="Editor de piezas", prefijo="/api/piezas/editor", inicio="editor.html",
     paginas=("editor.html", "editor-avanzado.css", "editor-avanzado.js", "empaquetar.js", "qr.js", "imgbank.js",
-             "estudio-tema.css", "estudio-iconos.js", "estudio-movil.js"),
+             "estudio-tema.css", "estudio-iconos.js", "estudio-movil.js", "estudio-anfitrion.js",
+             "fuentes-google.json"),   # catálogo de Google Fonts del selector de fuentes (generado)
     rutas=COMUNES | {"GET api/imagenes", "POST api/imagenes", "POST api/mejorar-foto", "POST api/fototeca-pieza"},
     carpeta=PAGINAS,
 )
@@ -50,25 +51,12 @@ def _sin_invitado(u: Usuario) -> None:
         raise HTTPException(403, "La cuenta de invitado solo puede consultar.")
 
 
-async def _nombres(ids: set[int]) -> dict[int, str]:
-    """El nombre de cada cuenta («identidad.v1»)."""
-    if not ids:
-        return {}
-    return {c["id"]: c["nombre_completo"] for c in await capacidad("identidad.v1").cuentas() if c["id"] in ids}
-
-
 @router_piezas.get("")
 async def listar_piezas(estado: str = "", clase: str = "", q: str = "", limite: int = 100,
                         _: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion_awana)) -> dict:
-    qs = select(PiezaPrensa).order_by(PiezaPrensa.id.desc()).limit(min(limite, 500))
-    if estado:
-        qs = qs.where(PiezaPrensa.estado == estado)
-    if clase:
-        qs = qs.where(PiezaPrensa.clase == clase)
-    if q.strip():
-        qs = qs.where(PiezaPrensa.titular.ilike(f"%{q.strip()}%") | PiezaPrensa.cuerpo.ilike(f"%{q.strip()}%"))
-    filas = (await sesion.execute(qs)).scalars().all()
-    nombres = await _nombres({p.responsable_id for p in filas if p.responsable_id})
+    """El listado de la pantalla; la consulta es la de «piezas.v1».listar (awana/piezas.py)."""
+    filas = await svc.listar(sesion, estado=estado, clase=clase, q=q, limite=limite)
+    nombres = await svc.nombres({p.responsable_id for p in filas if p.responsable_id})
     return {"piezas": [svc.ficha(p, nombres) for p in filas], "clases": [{"v": c, "t": svc.ETIQUETA_CLASE[c]} for c in svc.CLASES],
             "estados": list(svc.ESTADOS)}
 
@@ -120,8 +108,13 @@ async def cambiar_pieza(pid: int, datos: PiezaCambio, usuario: Usuario = Depends
         raise HTTPException(422, "Clase desconocida.")
     if "estado" in cambios and cambios["estado"] not in svc.ESTADOS:
         raise HTTPException(422, "Estado desconocido.")
+    estado = cambios.pop("estado", None)
     for k, v in cambios.items():
         setattr(p, k, v)
+    if estado is not None:
+        # El mismo paso que da «piezas.v1».cambiar_estado (awana/piezas.py), y lo cuenta igual; después de lo demás, para
+        # que el hecho lleve el titular que quedó.
+        svc.cambiar_estado(p, estado, sesion, usuario.id)
     await sesion.commit()
     return svc.ficha(p)
 

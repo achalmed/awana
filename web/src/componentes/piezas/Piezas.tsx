@@ -35,9 +35,9 @@ import { useTheme } from '@mui/material/styles'
 import SearchIcon from '@mui/icons-material/Search'
 import AddIcon from '@mui/icons-material/Add'
 import NewspaperOutlinedIcon from '@mui/icons-material/NewspaperOutlined'
-import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import BrushOutlinedIcon from '@mui/icons-material/BrushOutlined'
 import { useNavigate } from 'react-router'
+import { CURSIVA, referenciaNoticia } from '@qillqa/tiqsi/apa'
 import { BarraModulo, ElegirEntrada, EstadoVacio, Marco, PALETA, Pieza as PiezaDelAnfitrion, api, hay, hayPieza, rol, servicio } from '@qillqa/tiqsi'
 
 /** Alguien del equipo (`GET /api/piezas/equipo`). */
@@ -93,6 +93,23 @@ const ACCION: Record<string, string> = {
   agenda: 'Agendar', difundir: 'Difundir', archivar: 'Archivar',
 }
 const estadoDe = (v: string) => ESTADO[v] ?? { t: v, color: PALETA.textoTenue }
+// La fuente de una pieza, en APA 7 (2026-11-16, Edison: «las fuentes deben ser estrictamente en sistema APA, en todo el
+// sistema Qillqa y sus brazos»; qillqa/docs/decisiones.md §Toda fuente, en APA 7): el titular, la fecha, el medio en
+// cursiva y el enlace entero, con `referenciaNoticia` de Tiqsi. Sin medio ni enlace no hay fuente que citar.
+const referenciaDe = (p: Pick<Pieza, 'titular' | 'fuente' | 'fecha' | 'enlace'>) =>
+  (p.titular.trim() && (p.fuente.trim() || p.enlace.trim()) ? referenciaNoticia(p.titular, p.fuente, p.fecha, '', p.enlace, CURSIVA) : '')
+
+/** La referencia en pantalla: el medio en cursiva y la URL entera como enlace, partiendo línea donde haga falta. */
+function Referencia({ texto, enlaces = true }: { texto: string; enlaces?: boolean }) {
+  const trozos = texto.split(new RegExp(`(${CURSIVA[0]}[^${CURSIVA[1]}]*${CURSIVA[1]}|https?://\\S+)`))
+  return (
+    <Box component="span" sx={{ overflowWrap: 'anywhere' }}>
+      {trozos.map((t, i) => (t.startsWith(CURSIVA[0]) ? <i key={i}>{t.slice(1, -1)}</i>
+        : enlaces && /^https?:\/\//.test(t) ? <Link key={i} href={t} target="_blank" rel="noopener">{t}</Link> : t))}
+    </Box>
+  )
+}
+
 const fechaCorta = (iso: string) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso || '')
 
 /** El formulario en memoria (todo texto; `temas` separado por comas). */
@@ -111,18 +128,20 @@ function TarjetaPieza({ p, alAbrir }: { p: Pieza; alAbrir: () => void }) {
   return (
     <ButtonBase onClick={alAbrir} sx={{ display: 'block', width: '100%', textAlign: 'left', p: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', '&:hover': { borderColor: 'primary.light' } }}>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-        <Typography sx={{ fontWeight: 600, fontSize: 14.5, flex: 1, minWidth: 0, lineHeight: 1.3 }}>{p.titular}</Typography>
+        <Typography sx={{ fontWeight: 600, fontSize: 14, flex: 1, minWidth: 0, lineHeight: 1.3 }}>{p.titular}</Typography>
         <Chip size="small" label={est.t} sx={{ height: 20, fontSize: 11, bgcolor: `${est.color}1A`, color: est.color, fontWeight: 600, flexShrink: 0 }} />
       </Box>
       <Typography variant="caption" color="text.secondary" noWrap component="div" sx={{ mt: 0.25 }}>
-        {[p.clase_texto, p.fuente, fechaCorta(p.fecha), p.ambito].filter(Boolean).join(' · ')}
+        {[p.clase_texto, p.ambito].filter(Boolean).join(' · ')}
       </Typography>
+      {referenciaDe(p) && (
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.25 }}><Referencia texto={referenciaDe(p)} enlaces={false} /></Typography>
+      )}
       {(p.temas.length > 0 || p.accion_sugerida || p.responsable) && (
-        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.75, alignItems: 'center' }}>
-          {p.temas.slice(0, 4).map((t) => <Chip key={t} size="small" variant="outlined" label={t} sx={{ height: 20, fontSize: 11, maxWidth: 160 }} />)}
-          {p.accion_sugerida && <Chip size="small" label={ACCION[p.accion_sugerida] ?? p.accion_sugerida} sx={{ height: 20, fontSize: 11, bgcolor: `${PALETA.aviso}1A`, color: PALETA.aviso, fontWeight: 600 }} />}
-          {p.responsable && <Typography variant="caption" color="text.secondary" noWrap>· {p.responsable}</Typography>}
-        </Box>
+        <Typography variant="caption" color="text.secondary" noWrap component="div" sx={{ mt: 0.5 }}>
+          {p.accion_sugerida && <Box component="span" sx={{ color: PALETA.aviso, fontWeight: 600 }}>{ACCION[p.accion_sugerida] ?? p.accion_sugerida} · </Box>}
+          {[...p.temas.slice(0, 4), p.responsable ?? ''].filter(Boolean).join(' · ')}
+        </Typography>
       )}
     </ButtonBase>
   )
@@ -336,10 +355,15 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
           {campo('titular', 'Titular', { required: true, autoFocus: nueva === 'manual' })}
           {campo('bajada', 'Bajada')}
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
-            {campo('fuente', 'Fuente')}
+            {campo('fuente', 'Medio o fuente', { helperText: 'Quien publica (el medio, la página o la entidad)' })}
             {campo('ambito', 'Ámbito')}
           </Box>
           {campo('enlace', 'Enlace', { type: 'url' })}
+          {referenciaDe(form) && (
+            <Typography variant="caption" color="text.secondary" component="div">
+              La fuente, en APA 7: <Referencia texto={referenciaDe(form)} />
+            </Typography>
+          )}
           {campo('temas', 'Temas (separados por comas)')}
           {campo('cuerpo', 'Cuerpo', { multiline: true, minRows: 4, maxRows: 14 })}
           {campo('relevancia', 'Relevancia para el despacho', { multiline: true, minRows: 2 })}
@@ -370,9 +394,9 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
         {abierta && (
           <>
             <DialogTitle sx={{ pr: 2 }}>
-              <Typography component="span" sx={{ fontWeight: 650, fontSize: 17, lineHeight: 1.3, display: 'block' }}>{abierta.titular}</Typography>
+              <Typography component="span" sx={{ fontWeight: 600, fontSize: 16, lineHeight: 1.3, display: 'block' }}>{abierta.titular}</Typography>
               <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
-                {[abierta.clase_texto, abierta.fuente, fechaCorta(abierta.fecha), abierta.ambito, abierta.origen === 'pegado' ? 'desde el prompt' : ''].filter(Boolean).join(' · ')}
+                {[abierta.clase_texto, fechaCorta(abierta.fecha), abierta.ambito, abierta.origen === 'pegado' ? 'desde el prompt' : ''].filter(Boolean).join(' · ')}
               </Typography>
             </DialogTitle>
             <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -387,10 +411,9 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
                 </TextField>
               </Box>
               {(abierta.temas.length > 0 || abierta.accion_sugerida) && (
-                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                  {abierta.accion_sugerida && <Chip size="small" label={`Acción: ${ACCION[abierta.accion_sugerida] ?? abierta.accion_sugerida}`} sx={{ height: 22, fontSize: 11.5 }} />}
-                  {abierta.temas.map((t) => <Chip key={t} size="small" variant="outlined" label={t} sx={{ height: 22, fontSize: 11.5 }} />)}
-                </Box>
+                <Typography variant="body2" color="text.secondary">
+                  {abierta.accion_sugerida ? `Acción: ${ACCION[abierta.accion_sugerida] ?? abierta.accion_sugerida}${abierta.temas.length ? ' · ' : ''}` : ''}{abierta.temas.join(' · ')}
+                </Typography>
               )}
               {abierta.bajada && <Typography variant="body2" sx={{ fontWeight: 600 }}>{abierta.bajada}</Typography>}
               {abierta.cuerpo && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{abierta.cuerpo}</Typography>}
@@ -401,16 +424,17 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{abierta.relevancia}</Typography>
                 </Box>
               )}
-              {abierta.enlace && (
-                <Link href={abierta.enlace} target="_blank" rel="noopener" underline="hover" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '100%' }}>
-                  <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>{abierta.enlace}</Typography><OpenInNewIcon sx={{ fontSize: 15, flexShrink: 0 }} />
-                </Link>
+              {/* La fuente en APA 7, con el enlace entero (2026-11-16). */}
+              {referenciaDe(abierta) && (
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>Fuente</Typography>
+                  <Typography variant="body2"><Referencia texto={referenciaDe(abierta)} /></Typography>
+                </Box>
               )}
             </DialogContent>
             <DialogActions>
               {/* La pieza gráfica se hace en el estudio y queda en la Mediateca vinculada a esta pieza (2026-10-20). */}
-              {!soloLectura && <Button startIcon={<BrushOutlinedIcon />} onClick={() => navegar(rutaEditor(abierta.id))} sx={{ mr: 'auto' }}>Hacer la pieza gráfica</Button>}
-              <Button onClick={() => setAbierta(null)}>Cerrar</Button>
+              {!soloLectura && <Button startIcon={<BrushOutlinedIcon />} onClick={() => navegar(rutaEditor(abierta.id))}>Hacer la pieza gráfica</Button>}
             </DialogActions>
           </>
         )}

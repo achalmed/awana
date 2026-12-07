@@ -43,7 +43,8 @@ class SesionFalsa:
 
 def test_el_alta_cuenta_a_las_reglas_por_su_bandeja():
     sesion = SesionFalsa()
-    d = svc.PiezaEntrada(titular="Obra en Huanta", clase="nota_de_prensa", fuente="Radio", responsable_id=3)
+    d = svc.PiezaEntrada(titular="Obra en Huanta", clase="nota_de_prensa", fuente="Radio", responsable_id=3, fecha="2026-11-16",
+                         enlace="https://radio.example/obra")
     p = asyncio.run(svc.crear(sesion, d, 7, origen="pegado"))
     assert p.id == 40 and p.origen == "pegado" and p.creado_por == 7 and sesion.commits == 0   # sin commit: lo hace quien llama
     salida = [x for x in sesion.agregados if isinstance(x, SalidaAwana)]
@@ -51,8 +52,9 @@ def test_el_alta_cuenta_a_las_reglas_por_su_bandeja():
     # El sobre que lee Qillqa (eventos_sistema.desde_bus): {entidad, datos, clave, usuario_id}.
     sobre = salida[0].datos
     assert sobre["entidad"] == "pieza:40" and sobre["usuario_id"] == 7
-    assert sobre["datos"] == {"titular": "Obra en Huanta", "clase": "nota_de_prensa", "fuente": "Radio", "accion_sugerida": "",
-                              "responsable_id": 3}
+    # La fecha y el enlace (2026-11-16): con ellos Qillqa cita la pieza en APA 7.
+    assert sobre["datos"] == {"titular": "Obra en Huanta", "clase": "nota_de_prensa", "fuente": "Radio", "fecha": "2026-11-16",
+                              "enlace": "https://radio.example/obra", "accion_sugerida": "", "responsable_id": 3}
 
 
 def test_clase_y_estado_validos():

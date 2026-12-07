@@ -34,6 +34,8 @@ export interface PropsEditorPiezas {
 export default function EditorPiezas(props: PropsEditorPiezas) {
   const [consulta, setConsulta] = useSearchParams()
   const pieza = props.pieza ?? (Number(consulta.get('pieza')) || 0)
+  // «Recientes» de Prensa abre una edición concreta: `?edicion=<id>` llega al editor como `#edicion=<id>`.
+  const edicion = consulta.get('edicion') || ''
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [intento, setIntento] = useState(0)
 
@@ -50,7 +52,7 @@ export default function EditorPiezas(props: PropsEditorPiezas) {
     }
   }, [intento, pieza])
 
-  const src = '/api/piezas/editor/editor.html'
+  const src = '/api/piezas/editor/editor.html' + (edicion ? '#edicion=' + encodeURIComponent(edicion) : '')
 
   const quitarPieza = () => {
     if (props.alCerrarPieza) return props.alCerrarPieza()
