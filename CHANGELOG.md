@@ -6,6 +6,15 @@ estado: activo
 
 ## [Unreleased]
 
+### 2026-12-09 · Buscar una pieza: cada palabra, sin tildes y sin trozos de otra
+
+Edison, sobre los buscadores del sistema: «pongo una palabra y muestra documentos que nada tienen que ver». El
+listado de piezas metía TODO lo escrito dentro de un solo `%…%` y además las tildes contaban, así que «minería
+ayacucho» no hallaba nada si las dos palabras no estaban pegadas y en ese orden, «minería» no hallaba «mineria» y
+«mina» salía en «determinación». Ahora `q` se parte en palabras (todas, en cualquier orden), se comparan sin tildes
+y por el PRINCIPIO de una palabra, en el titular o en el cuerpo. El filtro de ámbito no cambia: ahí «Huanta» es un
+valor que se contiene, no una búsqueda libre.
+
 ### 2026-11-30 · Una foto dentro de un titular ancho ya no arranca en el peor encuadre
 
 - Edison, por tercera vez hoy sobre lo mismo: «otra sigue saliendo negro». Su titular mide 738×179, o sea **4,1

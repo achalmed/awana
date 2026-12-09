@@ -8,9 +8,12 @@ desde el 2026-11-12 se cuenta como «prensa.pieza_estado».
 """
 from __future__ import annotations
 
+import re
+import unicodedata
+
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from tiqsi.modulo import capacidad
 
 from awana.config import zona
@@ -92,18 +95,46 @@ def dia():
                 else_=func.to_char(func.timezone(zona(), PiezaPrensa.creado_en), "YYYY-MM-DD"))
 
 
+CON_TILDE = "áéíóúüñàèìòù"
+SIN_TILDE = "aeiouunaeiou"
+
+
+def palabras_de(q: str | None) -> list[str]:
+    """Las palabras de lo buscado, en minúsculas, sin tildes y sin repetir (pura; 2026-12-09). Vacía si no hay nada."""
+    t = unicodedata.normalize("NFD", (q or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    vistas: list[str] = []
+    for palabra in t.split():
+        if palabra and palabra not in vistas:
+            vistas.append(palabra)
+    return vistas
+
+
+def _empieza_palabra(col, palabra: str):
+    r"""Que la columna, sin tildes ni mayúsculas, empiece una palabra con esa (`\m` de PostgreSQL). Sigue siendo
+    prefijo —«miner» halla «minera»—, y lo que no es letra ni número va escapado: un «%» de lo buscado es una letra
+    más, no un comodín."""
+    sin = func.translate(func.lower(col), CON_TILDE, SIN_TILDE)
+    return sin.op("~")("\\m" + re.sub(r"([^a-z0-9])", r"\\\1", palabra))
+
+
 def condiciones(estado: str = "", clase: str = "", q: str = "", desde: str = "", hasta: str = "", ambito: str = "") -> list:
-    """Las condiciones del listado sobre `PiezaPrensa`: estado y clase exactos; `q`, la frase tal cual en el titular o
-    en el cuerpo (sin distinguir mayúsculas; las tildes cuentan); `desde` y `hasta` (AAAA-MM-DD), sobre `dia()`;
-    `ambito` (2026-11-12), la frase en el ámbito de la pieza («Ayacucho», «Huanta»), sin distinguir mayúsculas."""
+    """Las condiciones del listado sobre `PiezaPrensa`: estado y clase exactos; `q`, CADA palabra en el titular o en el
+    cuerpo; `desde` y `hasta` (AAAA-MM-DD), sobre `dia()`; `ambito` (2026-11-12), la frase en el ámbito de la pieza
+    («Ayacucho», «Huanta»), sin distinguir mayúsculas.
+
+    `q` cambió el 2026-12-09 (Edison, sobre los buscadores del sistema: «pongo una palabra y muestra documentos que
+    nada tienen que ver»). Antes era la frase ENTERA dentro de un «%…%» y con las tildes contando: «minería ayacucho»
+    no hallaba nada si las dos palabras no estaban pegadas y en ese orden, «mina» salía en «determinación» y
+    «minería» no hallaba «mineria». Ahora cada palabra va por su cuenta (todas, en cualquier orden), sin tildes y por
+    el PRINCIPIO de una palabra."""
     c: list = []
     if estado:
         c.append(PiezaPrensa.estado == estado)
     if clase:
         c.append(PiezaPrensa.clase == clase)
-    if (q or "").strip():
-        frase = f"%{q.strip()}%"
-        c.append(PiezaPrensa.titular.ilike(frase) | PiezaPrensa.cuerpo.ilike(frase))
+    for palabra in palabras_de(q):
+        c.append(or_(*(_empieza_palabra(col, palabra) for col in (PiezaPrensa.titular, PiezaPrensa.cuerpo))))
     if desde:
         c.append(dia() >= desde)
     if hasta:

@@ -60,3 +60,24 @@ def test_con_la_mediateca(entorno, monkeypatch):
     assert r["fototeca"]["id"] == 41 and falsa.ingresos[-1]["etiquetas"] == ["Prensa"]
     g = c.post(f"{BASE}/api/fototeca-pieza", json={"dataURL": DATO, "titulo": "Afiche", "origenes": [f"{BASE}/banco/fototeca/ft-5-0.jpg"]}).json()
     assert g["ok"] and falsa.ingresos[-1]["origen"] == 5 and falsa.ingresos[-1]["metadatos"]["ambito"] == "prensa"
+
+
+def test_la_busqueda_de_piezas_va_palabra_por_palabra_y_sin_tildes():
+    """2026-12-09: antes era la frase entera dentro de un «%…%» y con las tildes contando, así que «minería ayacucho»
+    no hallaba nada si no estaban pegadas, «mina» salía en «determinación» y «minería» no hallaba «mineria»."""
+    from sqlalchemy import and_, select
+    from sqlalchemy.dialects import postgresql
+
+    from awana.modelos import PiezaPrensa
+    from awana.piezas import condiciones, palabras_de
+
+    assert palabras_de("  Minería  AYACUCHO  minería ") == ["mineria", "ayacucho"]
+    assert palabras_de("") == [] and palabras_de(None) == []
+    sql = str(select(PiezaPrensa.id).where(and_(*condiciones(q="minería ayacucho"))).compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    # `literal_binds` duplica las barras al imprimir; a la base viaja «\mmineria».
+    assert "'\\\\mmineria'" in sql and "'\\\\mayacucho'" in sql
+    assert " AND " in sql and "ILIKE" not in sql, "cada palabra por su cuenta, y ninguna por fragmento"
+    uno = str(select(PiezaPrensa.id).where(and_(*condiciones(q="100%"))).compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "'\\\\m100\\\\%%'" in uno, "el % va escapado: no es un comodín"

@@ -151,7 +151,10 @@ def test_las_condiciones_son_las_de_la_pantalla_mas_las_fechas():
     assert svc.condiciones() == []
     c = [sql(x) for x in svc.condiciones("publicada", "comunicado", " agua ", "2026-11-01", "2026-11-09")]
     assert c[0] == "prensa_piezas.estado = 'publicada'" and c[1] == "prensa_piezas.clase = 'comunicado'"
-    assert "prensa_piezas.titular ILIKE '%%agua%%'" in c[2] and "prensa_piezas.cuerpo ILIKE '%%agua%%'" in c[2]
+    # Por PRINCIPIO de palabra y sin tildes desde el 2026-12-09, en el titular o en el cuerpo (antes, la frase
+    # entera dentro de un «%…%»). `literal_binds` duplica las barras al imprimir.
+    assert "lower(prensa_piezas.titular)" in c[2] and "lower(prensa_piezas.cuerpo)" in c[2]
+    assert c[2].count("'\\\\magua'") == 2 and "ILIKE" not in c[2]
     # La fecha de la pieza si está bien escrita; si no, el día en que se registró.
     # El día de registro, en la hora del despacho: la sesión de la base está en UTC.
     assert "prensa_piezas.fecha ~" in c[3]
@@ -190,7 +193,7 @@ def test_listar_da_el_total_y_las_piezas_sin_el_texto_largo(monkeypatch):
     cuenta, lista = (sql(c) for c in sesion.consultas)
     assert "count(prensa_piezas.id)" in cuenta and "LIMIT" not in cuenta
     for consulta in (cuenta, lista):
-        assert "prensa_piezas.estado = 'en_trabajo'" in consulta and "ILIKE '%%agua%%'" in consulta
+        assert "prensa_piezas.estado = 'en_trabajo'" in consulta and "'\\\\magua'" in consulta
     assert "ORDER BY prensa_piezas.id DESC" in lista and lista.rstrip().endswith("LIMIT 50")
 
 
