@@ -32,7 +32,7 @@ PAGINAS = Path(__file__).resolve().parents[1] / "paginas"
 EDITOR = Editor(
     id="piezas", nombre="Editor de piezas", prefijo="/api/piezas/editor", inicio="editor.html",
     paginas=("editor.html", "editor-avanzado.css", "editor-avanzado.js", "empaquetar.js", "qr.js", "imgbank.js",
-             "estudio-tema.css", "estudio-iconos.js", "estudio-movil.js", "estudio-anfitrion.js",
+             "estudio-tema.css", "estudio-iconos.js", "estudio-movil.js", "estudio-anfitrion.js", "estudio-banco.js",
              "fuentes-google.json"),   # catálogo de Google Fonts del selector de fuentes (generado)
     rutas=COMUNES | {"GET api/imagenes", "POST api/imagenes", "POST api/mejorar-foto", "POST api/fototeca-pieza"},
     carpeta=PAGINAS,

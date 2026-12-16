@@ -1,57 +1,14 @@
 // tests/js/dos_pestanas.cjs — dos pestañas del editor de piezas sobre el mismo almacén (2026-11-21).
-// Carga el E.Store y el E.Ediciones REALES de paginas/editor.html en dos contextos aislados (cada uno con su
-// localStorage) que hablan con un servidor del estudio de verdad. Uso: node dos_pestanas.cjs <editor.html> <base-url>
+// Carga el E.Store y el E.Ediciones REALES de paginas/editor.html en dos contextos aislados (editor_en_node.cjs)
+// que hablan con un servidor del estudio de verdad. Uso: node dos_pestanas.cjs <editor.html> <base-url>
 // Imprime en JSON lo que vio cada paso; las afirmaciones están en tests/test_ediciones_dos_pestanas.py.
 "use strict";
-const fs = require("fs"), vm = require("vm");
 const [, , html_ruta, base] = process.argv;
-const html = fs.readFileSync(html_ruta, "utf8");
-
-function trozo(inicio, fin) {
-  const a = html.indexOf(inicio), b = html.indexOf(fin, a);
-  if (a < 0 || b < 0) throw new Error("editor.html no tiene «" + inicio + "» … «" + fin + "»");
-  return html.slice(a, b);
-}
-const STORE = trozo("E.Store=(()=>{", "\nE.State=");
-const EDICIONES = trozo("E.Ediciones=(()=>{", "\n/* Partir de una PLANTILLA");
-
-// Lo mínimo del resto del editor que E.Ediciones toca (estado, vista, historia, paneles, la barra de páginas).
-const STUBS = `const E={};
-E.State={st:{doc:{w:1080,h:1080},objects:[],pal:"p",palVar:0,palRoles:null},setSel(){}};
-E.View={applyDocSize(){},fit(){}}; E.Render={all(){}}; E.History={snap(){}};
-E.Panels={pintadas:0,panelActual:()=>"edi",paint(){E.Panels.pintadas++;}};`;
-
-// `ls`: el localStorage de otra pestaña del MISMO navegador (se comparte). `cuota`: el navegador rechaza los valores más
-// largos que eso, como Chrome con sus ~5 MB (la lista de ediciones del despacho pesa 13 MB).
-function pestana(ls = new Map(), cuota = Infinity) {
-  const oyentes = {};
-  const nodo = () => ({ style: {}, querySelector: () => nodo(), querySelectorAll: () => [], appendChild() {}, replaceChildren() {} });
-  const ctx = {
-    localStorage: {
-      getItem: k => (ls.has(k) ? ls.get(k) : null), removeItem: k => ls.delete(k),
-      setItem: (k, v) => { if (String(v).length > cuota) throw new Error("QuotaExceededError"); ls.set(k, String(v)); },
-    },
-    window: {
-      addEventListener: (t, f) => (oyentes[t] = oyentes[t] || []).push(f),
-      dispatchEvent: e => { (oyentes[e.type] || []).forEach(f => f(e)); return true; },
-    },
-    CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
-    document: { getElementById: () => null, createElement: nodo, body: nodo() },
-    fetch: (u, o) => fetch(new URL(u, base), o), navigator: {}, Blob, setTimeout, clearTimeout, console,
-    toast: () => {}, icono: () => "", deep: x => JSON.parse(JSON.stringify(x)), uid: () => Math.random().toString(36).slice(2),
-  };
-  vm.createContext(ctx);
-  vm.runInContext(STUBS + "\n" + STORE + "\n" + EDICIONES + "\nthis.E=E;", ctx);
-  ctx.E._ls = ls;
-  return ctx.E;
-}
+const { pestana, servidor: almacen } = require("./editor_en_node.cjs")(html_ruta, base);
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const ids = E => E.Ediciones.lista().map(e => e.nombre);
-async function servidor() {
-  const j = await (await fetch(new URL("api/almacen", base), { cache: "no-store" })).json();
-  return (j.claves.identidad_editor_ediciones_v1 || []).map(e => e.nombre);
-}
+async function servidor() { return (await almacen()).map(e => e.nombre); }
 
 (async () => {
   const salida = {};

@@ -5,6 +5,7 @@ ediciones que otra persona había agregado. Ahora el editor manda la lista con `
 la une por id; lo borrado viaja como lápida. Aquí corren el E.Store y el E.Ediciones REALES de paginas/editor.html en dos
 contextos de Node (tests/js/dos_pestanas.cjs), contra el servidor del estudio de verdad sobre un perfil temporal.
 """
+import contextlib
 import json
 import os
 import shutil
@@ -29,9 +30,9 @@ def _puerto_libre() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture
-def estudio(tmp_path):
-    """El servidor del estudio suelto, con su almacén en tmp_path. Da la URL base."""
+@contextlib.contextmanager
+def levantar_estudio(tmp_path, **extra):
+    """El servidor del estudio suelto, con su almacén en tmp_path y lo que se le añada al entorno. Da la URL base."""
     if not shutil.which("node"):
         pytest.skip("sin node")
     if not (UNANCHA / "tokens" / "colors.json").is_file():
@@ -43,6 +44,7 @@ def estudio(tmp_path):
     puerto = _puerto_libre()
     entorno = {**os.environ, "IDENTIDAD_PERFIL": str(tmp_path / "perfil.json"), "EDITOR_PUERTO": str(puerto),
                "UNANCHA_DIR": str(UNANCHA)}
+    entorno.update(extra)
     entorno.pop("IDENTIDAD_BASE", None)
     proc = subprocess.Popen([sys.executable, str(SERVIDOR)], env=entorno, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
@@ -60,11 +62,21 @@ def estudio(tmp_path):
         proc.wait(timeout=10)
 
 
-def _correr(estudio) -> dict:
-    r = subprocess.run(["node", str(RAIZ / "tests" / "js" / "dos_pestanas.cjs"), str(RAIZ / "paginas" / "editor.html"),
-                        estudio], capture_output=True, text=True, timeout=60)
+@pytest.fixture
+def estudio(tmp_path):
+    with levantar_estudio(tmp_path) as base:
+        yield base
+
+
+def correr(guion: str, estudio: str) -> dict:
+    r = subprocess.run(["node", str(RAIZ / "tests" / "js" / guion), str(RAIZ / "paginas" / "editor.html"),
+                        estudio], capture_output=True, text=True, timeout=90)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def _correr(estudio) -> dict:
+    return correr("dos_pestanas.cjs", estudio)
 
 
 def test_la_pestana_vieja_no_borra_ni_resucita_ediciones(estudio):

@@ -6,6 +6,70 @@ estado: activo
 
 ## [Unreleased]
 
+### 2026-12-16 · «Mis ediciones» se guarda por edición, y un guardado que no entra dice por qué
+
+- El almacén de «Mis ediciones» del despacho llegó a 113 MB el 2026-12-10 (cada pieza lleva sus fotos incrustadas, de 1 a 3,7 MB; hoy, tras retirar lo
+  descartado, pesa 82,6 MB, a 1,3 MB del tope) y el servidor rechazó 186 guardados seguidos con 413: el editor mandaba la lista ENTERA en cada guardado
+  (`E.Store._enviar`) y el servidor admite 80 MB por envío. La copia del navegador no cubre ese tamaño, así que lo
+  acomodado a mano vivía solo en la pestaña y se perdió al recargar. El aviso decía «revisa que el servidor siga
+  encendido», y el servidor estaba encendido.
+- Ahora la lista viaja **por edición** (`PARCIAL` en `E.Store`): cada guardado manda solo las ediciones cuya marca
+  (`mod` o `fecha`) cambió desde lo que el servidor confirmó, en lotes de hasta 8 MB y de uno en uno, y recibe solo lo
+  que esta pestaña no tiene (lo que la fusión por capa le añadió, lo que agregó o borró otra pestaña). Abrir, mover,
+  duplicar o renombrar mandan una edición; borrar, ninguna (viaja la lápida); sin cambios no viaja nada. El tope mide
+  una pieza, no el almacén: nadie se queda sin guardar por el peso de las ajenas. La fusión por id y por capa, las
+  lápidas y las dos pestañas siguen igual (`tests/js/dos_pestanas.cjs`).
+- Vale desde que se publica la página, también contra un servidor que aún no entiende `parcial` (Ruray sin
+  reiniciar): manda igual solo lo cambiado y lee la lista unida que ese servidor devuelve.
+- El aviso rojo dice el motivo: una pieza que sola pasa el tope se nombra («… pesa 85,2 MB y pasa el tope de 80 MB
+  del servidor por guardado»), la sesión vencida, el error del servidor y el servidor que no responde se dicen
+  distinto. Un fallo pasajero se reintenta solo (20 s, 40 s… hasta 2 min) y, cuando el guardado entra, el aviso se
+  retira. Una pieza que no cabe no detiene a las demás.
+- De paso: tras un guardado propio la pestaña ya no vuelve a descargar la edición que acaba de guardar (`E.Vivo`
+  no sabía que era suya), y una clave que cambió mientras viajaba ya no se da por confirmada antes de tiempo.
+- Pruebas: `tests/test_ediciones_guardado_por_edicion.py` (el almacén pasa el tope, de 1 MB en la prueba, y cada
+  edición igual se guarda; dos personas en la misma pieza; la pieza que sola no cabe; el servidor caído; el servidor
+  de antes). Usan el arnés común `tests/js/editor_en_node.cjs`, que ahora también tuerce la red (servidor caído o de antes) y lee el aviso rojo.
+- Medido el 2026-12-16 con una copia del almacén del despacho (77 ediciones, 82,6 MB) y el tope en 40 MB: renombrar la
+  Batalla de Ayacucho manda esa pieza (18 MB, 9 páginas) y recibe 6 kB; las otras 76 quedan idénticas byte a byte;
+  sin cambios no viaja nada. Tras «un tema, una pieza» las más pesadas son Huanta (27,4 MB, 18 páginas), la Batalla y
+  Quispillaccta (17,8 MB): cada guardado de esas pesa eso, un tercio de lo de antes y lejos del tope.
+- Queda propuesto, sin hacer: sacar las fotos incrustadas a archivos por huella. Medido el 2026-12-10 sobre el
+  almacén del despacho: de 74,4 MB, 73,5 son fotos (99 %) y sin repetir serían 43,8; la lista sin fotos pesa 0,9 MB.
+
+### 2026-12-15 · El banco del Estudio es la Mediateca
+
+El panel Imagen y «Elegir una foto» muestran lo que la Mediateca muestra en «Todas», por día, con su búsqueda (título,
+pie, lugar, etiqueta, álbum) y pintado por partes (`estudio-banco.js` de Ruray); el modo lote selecciona un día entero.
+Cada celda pinta la miniatura: antes pedía la foto entera, y cada una se copiaba completa al banco.
+
+### 2026-12-15 · Un tema, una pieza: las alternativas son páginas, no piezas sueltas
+
+Edison, mirando Recientes de Prensa: «que las piezas del mismo tema sean una sola pieza pero con diferentes páginas…
+eso debe ser una regla». Había nueve ediciones sueltas de la Batalla de Ayacucho, diez de Quispillaccta, dieciocho de
+Huanta y nueve carruseles del pronunciamiento del 20-11. Ahora el editor las une solo:
+
+- El **tema** de una edición es su campo `tema` o, si no lo tiene, lo que dice su nombre con la forma de siempre,
+  «Tipo · tema · variante… · fecha» (las dos primeras partes). Las ediciones vivas del mismo tema se unen en la más
+  antigua, y cada una pasa a ser una **página** con la variante como nombre («alternativa W · paso de vencedores»; sin
+  variante, su fecha). Las copias de una plantilla, que se llaman como ella («El Dato · 1,000 · 13/11/2026»), no se
+  juntan; las archivadas tampoco.
+- Se aplica al abrir el editor, al renombrar y cuando llega del servidor una edición nueva (un guion de carga o una
+  pestaña vieja): no depende de acordarse. Un enlace viejo de Recientes (`#edicion=<id>`) abre la pieza en su página.
+- Control a mano: **Separar** (tijera en la tira de páginas) saca la página a su propia pieza, que ya no se vuelve a
+  unir; **Unir aquí** en «Mis ediciones» mete otra edición en la abierta; doble clic en una miniatura nombra la página.
+  La tira dice debajo del nombre de la pieza en qué página estás («5/9 · alternativa E · relieve sobre el pueblo»).
+- **Las páginas tienen `id`** y su `mod`: el servidor de Ruray las empareja por id (antes, por posición, una pestaña que
+  guardaba mientras otra separaba una página cruzaba las capas de una con otra). Lo que se une va siempre al final y
+  todo es determinista, así que dos pestañas que unen a la vez escriben lo mismo; una pestaña vieja que sigue editando
+  una edición ya unida la resucita, y la próxima unión reemplaza sus páginas en vez de repetirlas.
+- «Duplicar» una edición entera da otra pieza a propósito (nace sin tema); para una variante, «Duplicar página».
+- Las acciones de las tarjetas de «Mis ediciones» bajan de fila en vez de cortarse.
+
+Pruebas: `tests/test_ediciones_un_tema.py` corre el `E.Store` y el `E.Ediciones` reales en Node contra el servidor del
+estudio (unión, nombres, capas que chocan, pestaña vieja, separar, dos pestañas a la vez, una edición que llega
+después); el arnés común de esas pruebas pasó a `tests/js/editor_en_node.cjs`.
+
 ### 2026-12-09 · Buscar una pieza: cada palabra, sin tildes y sin trozos de otra
 
 Edison, sobre los buscadores del sistema: «pongo una palabra y muestra documentos que nada tienen que ver». El

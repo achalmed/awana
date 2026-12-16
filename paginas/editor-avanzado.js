@@ -687,22 +687,29 @@ Avz.textoExtra=textoExtra;
 function elegirFoto(cb,titulo){
   let carpeta="", q="";
   const d=dialogo(titulo||"Elegir una foto",`
-    <div class="av-fila"><label class="av-busca av-busca--ancha">${ic("buscar")}<input type="search" id="f-q" placeholder="Buscar: nombre, carpeta, crédito…"></label>
+    <div class="av-fila"><label class="av-busca av-busca--ancha">${ic("buscar")}<input type="search" id="f-q" placeholder="Buscar: título, pie, lugar, etiqueta, álbum…"></label>
       <button class="est-boton est-boton--borde" id="f-subir">${ic("subir")}Subir del equipo…</button></div>
     <div class="av-chips" id="f-cats"></div><div class="av-fotos" id="f-grid"></div>
-    <p class="est-nota">${E.Banco.activo()?(E.Banco.fototeca()?"Banco del estudio y Fototeca del sistema.":"Banco de fotos del perfil."):"Banco embebido (sin servidor)."} El crédito de cada foto CC es obligatorio al publicar.</p>`,{ancho:900});
+    <p class="est-nota">${E.Banco.activo()?(E.Banco.fototeca()?"La Mediateca (lo que ella muestra en «Todas», por día) y lo subido al editor.":"Banco de fotos del perfil."):"Banco embebido (sin servidor)."} El crédito de cada foto CC es obligatorio al publicar.</p>`,{ancho:900});
   const c=d.capa, todas=E.Banco.items();
   const pintar=()=>{
     const cs=[...new Set(todas.map(f=>f.carpeta||"General"))].sort();
-    c.querySelector("#f-cats").innerHTML=[["","Todas"],...cs.map(x=>[x,x])].map(([v,t])=>`<button class="est-chip${carpeta===v?" on":""}" data-c="${esc(v)}">${esc(t)}</button>`).join("");
+    c.querySelector("#f-cats").innerHTML=cs.length<2?"":[["","Todas"],...cs.map(x=>[x,x])].map(([v,t])=>`<button class="est-chip${carpeta===v?" on":""}" data-c="${esc(v)}">${esc(t)}</button>`).join("");
     c.querySelectorAll("#f-cats [data-c]").forEach(b=>b.onclick=()=>{ carpeta=b.dataset.c; pintar(); });
-    const qq=q.toLowerCase(), vis=todas.filter(f=>(!carpeta||(f.carpeta||"General")===carpeta)&&(!qq||((f.name||"")+" "+(f.credito||"")+" "+(f.carpeta||"")).toLowerCase().includes(qq))).slice(0,240);
+    /* como el panel Imagen: la búsqueda y los días de la Mediateca, miniaturas y pintado por partes (estudio-banco.js) */
+    const EB=window.EstudioBanco||{coincide:(f,t)=>!t||((f.name||"")+" "+(f.credito||"")+" "+(f.carpeta||"")).toLowerCase().includes(t.toLowerCase()),
+      agrupar:l=>[{nombre:"",items:l.slice(0,240)}],titulo:f=>f.name||"",miniatura:u=>u,
+      pintar:(caja,gr,o)=>{ caja.innerHTML=gr[0].items.map(o.celda).join(""); o.alPintar([...caja.children]); }};
+    const vis=todas.filter(f=>(!carpeta||(f.carpeta||"General")===carpeta)&&EB.coincide(f,q.trim()));
+    vis.forEach((f,i)=>{ f.__v=i; });
     const g=c.querySelector("#f-grid");
-    g.innerHTML=vis.length?vis.map((f,i)=>`<button class="av-foto" data-f="${i}" title="${esc(f.name)}${f.credito?" · "+esc(f.credito):""}"><img src="${esc(f.src)}" alt="" loading="lazy"></button>`).join("")
-      :`<p class="est-nota">${todas.length?"Ninguna foto coincide.":"El banco está vacío: sube una foto del equipo."}</p>`;
-    g.querySelectorAll("[data-f]").forEach(b=>b.onclick=async()=>{ const f=vis[+b.dataset.f];
-      try{ const du=await E.Banco.fuenteADataURL(f.src); d.cerrar(); cb(du,f.credito?f.name+" · "+f.credito:f.name,f.credito||"",f.src); }
-      catch(_){ toast("No se pudo cargar la foto"); } });
+    EB.pintar(g,EB.agrupar(vis),{lote:72,
+      celda:f=>`<button class="av-foto" data-f="${f.__v}" title="${esc(EB.titulo(f))}${f.credito?" · "+esc(f.credito):""}"><img src="${esc(EB.miniatura(f.src))}" alt="" loading="lazy" decoding="async"></button>`,
+      vacio:`<p class="est-nota">${todas.length?"Ninguna foto coincide.":"El banco está vacío: sube una foto del equipo."}</p>`,
+      alPintar:nodos=>nodos.forEach(b=>{ if(b.dataset.f==null)return;
+        b.onclick=async()=>{ const f=vis[+b.dataset.f];
+          try{ const du=await E.Banco.fuenteADataURL(f.src); d.cerrar(); cb(du,f.credito?f.name+" · "+f.credito:f.name,f.credito||"",f.src); }
+          catch(_){ toast("No se pudo cargar la foto"); } }; })});
   };
   c.querySelector("#f-q").oninput=e=>{ q=e.target.value; pintar(); };
   c.querySelector("#f-subir").onclick=()=>E.Panels.pickImage((src,file)=>{ d.cerrar(); cb(src,(file&&file.name)||"Imagen","",""); });
@@ -937,14 +944,16 @@ Avz.propsExtra=propsExtra;
 function tiraPaginas(bar,act){
   bar.classList.add("av-tira");
   const n=act.paginas.length;
-  bar.innerHTML=`<button class="av-tira__nom" id="pg-nom" title="Clic para renombrar la edición">${esc(act.nombre)}</button>
+  const pa=act.paginas[act.pag];
+  bar.innerHTML=`<button class="av-tira__nom" id="pg-nom" title="${esc(act.nombre)} · clic para renombrar la edición"><span>${esc(act.nombre)}</span>${n>1?`<span class="av-tira__var">${act.pag+1}/${n}${pa&&pa.nombre?" · "+esc(pa.nombre):""}</span>`:""}</button>
     <span class="pg-sep"></span>
-    <div class="av-tira__pags">${act.paginas.map((p,i)=>`<button class="av-pag${i===act.pag?" on":""}" data-pg="${i}" draggable="true" title="Página ${i+1} · arrastra para reordenar">
+    <div class="av-tira__pags">${act.paginas.map((p,i)=>`<button class="av-pag${i===act.pag?" on":""}" data-pg="${i}" draggable="true" title="Página ${i+1}${p.nombre?" · "+esc(p.nombre):""} · doble clic para nombrarla · arrastra para reordenar">
       <span class="av-pag__img" style="aspect-ratio:${p.doc.w}/${p.doc.h}"><img alt=""></span><span class="av-pag__n">${i+1}</span></button>`).join("")}</div>
     <button class="pg-ic" id="pg-add" title="Nueva página en blanco">${ic("mas","ico--sm")}</button>
     <button class="pg-ic" id="pg-dup" title="Duplicar esta página">${ic("copiar","ico--sm")}</button>
     ${n>1?`<button class="pg-ic" id="pg-izq" title="Mover la página a la izquierda" ${act.pag===0?"disabled":""}>${ic("izquierda","ico--sm")}</button>
     <button class="pg-ic" id="pg-der" title="Mover la página a la derecha" ${act.pag===n-1?"disabled":""}>${ic("derecha","ico--sm")}</button>
+    <button class="pg-ic" id="pg-sep" title="Separar: esta página pasa a ser una pieza aparte">${ic("cortar","ico--sm")}</button>
     <button class="pg-ic" id="pg-del" title="Eliminar esta página">${ic("papelera","ico--sm")}</button>`:""}
     <span class="pg-sep"></span>
     <button class="pg-ic av-tira__exp" id="pg-exp" title="Exportar ${n>1?"todas las páginas (ZIP o PDF)":"la página"}">${ic("descargar","ico--sm")}${n>1?" "+n:""}</button>`;
@@ -954,11 +963,14 @@ function tiraPaginas(bar,act){
   const B=s=>bar.querySelector(s);
   if(B("#pg-izq"))B("#pg-izq").onclick=()=>E.Ediciones.moverPagina(act.pag,act.pag-1);
   if(B("#pg-der"))B("#pg-der").onclick=()=>E.Ediciones.moverPagina(act.pag,act.pag+1);
+  if(B("#pg-sep"))B("#pg-sep").onclick=()=>{ const p=act.paginas[act.pag];
+    if(confirm("¿Separar la página "+(act.pag+1)+(p&&p.nombre?" («"+p.nombre+"»)":"")+" en una pieza aparte?"))E.Ediciones.separarPagina(); };
   if(B("#pg-del"))B("#pg-del").onclick=()=>{ if(confirm("¿Eliminar la página "+(act.pag+1)+"?"))E.Ediciones.borrarPagina(); };
   B("#pg-exp").onclick=()=>E.Export.openModal();
   let de=null;
   bar.querySelectorAll("[data-pg]").forEach(b=>{ const i=+b.dataset.pg;
     b.onclick=()=>E.Ediciones.irPagina(i);
+    b.ondblclick=()=>{ const p=act.paginas[i], v=prompt("Nombre de la página "+(i+1)+" (la variante):",(p&&p.nombre)||""); if(v!=null)E.Ediciones.nombrarPagina(i,v); };
     b.ondragstart=e=>{ de=i; e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain","pg"+i); };
     b.ondragover=e=>{ if(de==null||de===i)return; e.preventDefault(); b.classList.add("destino"); };
     b.ondragleave=()=>b.classList.remove("destino");

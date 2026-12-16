@@ -5,7 +5,7 @@ estado: activo
 # paginas/ — las páginas del editor de piezas
 
 Las sirve la base común de los editores (Ruray) bajo `/api/piezas/editor/` (`Editor.carpeta` de `awana/api.py`):
-primero de aquí y, lo común del estudio (`estudio-tema.css`, `estudio-iconos.js`, `estudio-movil.js`), desde Ruray.
+primero de aquí y, lo común del estudio (`estudio-tema.css`, `estudio-iconos.js`, `estudio-movil.js`, `estudio-banco.js`), desde Ruray.
 Piden todo relativo a su carpeta; no se reescriben para el servidor.
 
 | archivo | qué es |

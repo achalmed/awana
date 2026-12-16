@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="editor-avanzado.css"><!-- inicio, elementos, marca, recorte, páginas, tamaño mágico (editor-avanzado.js) -->
 <script src="estudio-iconos.js"></script><!-- juego único de íconos de la interfaz: icono("nombre") -->
 <script src="estudio-movil.js" defer></script><!-- teléfono: paneles en cajones, cabecera deslizable -->
+<script src="estudio-banco.js"></script><!-- el banco como la Mediateca: su búsqueda, sus días, pintado por partes -->
 <script src="imgbank.js"></script><!-- banco de fotos del despacho (opcional; si falta, el panel se oculta) -->
 <style>
 /* ============================================================
@@ -94,8 +95,8 @@ input[type=color]{width:34px; height:28px;}
 .tpl-thumb{width:44px; height:44px; border-radius:var(--est-radio-sm); flex:none; display:grid; place-items:center;
   font:700 11px Archivo; color:var(--est-texto-sobre-acento);}
 .tpl-card small{color:var(--est-texto-3); display:block; font-size:var(--est-fs-xs);}
-.tpl-mini{display:flex; gap:4px; margin-top:6px;}
-.tpl-mini button{font-size:var(--est-fs-xs); color:var(--est-texto-3); padding:2px 6px; border:1px solid var(--est-borde-control);
+.tpl-mini{display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;}   /* seis acciones no caben en una fila del panel: bajan, no se cortan */
+.tpl-mini button{white-space:nowrap; font-size:var(--est-fs-xs); color:var(--est-texto-3); padding:2px 6px; border:1px solid var(--est-borde-control);
   border-radius:var(--est-radio-sm);}
 .tpl-mini button:hover{color:var(--est-texto); border-color:var(--est-borde-fuerte);}
 .icon-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:6px;}
@@ -158,11 +159,6 @@ input[type=color]{width:34px; height:28px;}
 .tagchip:hover{color:var(--est-texto); border-color:var(--est-borde-fuerte)}
 .tagchip.on{background:var(--est-acento); border-color:transparent; color:var(--est-texto-sobre-acento)}
 .banco-sep{display:flex; align-items:center; gap:8px; margin:12px 0 3px; min-width:0}
-.banco-sep .sep-linea{flex:1; height:1px; background:var(--est-borde-control)}
-.banco-sep .sep-nom{font:var(--est-peso-fuerte) var(--est-fs-xs) var(--est-fuente); color:var(--est-texto-2); white-space:nowrap;
-  overflow:hidden; text-overflow:ellipsis; max-width:60%}
-.banco-sep .sep-cnt{font:var(--est-peso-fuerte) var(--est-fs-xs) var(--est-fuente); color:var(--est-texto-3); background:var(--est-sup-4);
-  border-radius:var(--est-radio-redondo); padding:1px 7px; flex:none}
 .banco-sep .sep-sel{font:var(--est-peso-fuerte) var(--est-fs-xs) var(--est-fuente); cursor:pointer; background:var(--est-sup-4);
   border:1px solid var(--est-borde-control); color:var(--est-texto-2); border-radius:var(--est-radio-redondo); padding:2px 8px; flex:none}
 .banco-sep .sep-sel:hover{color:var(--est-texto); border-color:var(--est-borde-fuerte)}
@@ -796,6 +792,12 @@ const E={};
      agregara ediciones ya no las borra) y devuelve la lista unida, que pasa al
      espejo. Lo que esta pestaña BORRA viaja como lápida (borrarElemento), así
      otra pestaña vieja no lo resucita. Pasó el 2026-11-21: 10 ediciones perdidas.
+   • «Mis ediciones» viaja POR ELEMENTO (PARCIAL): cada guardado manda solo las ediciones
+     que cambiaron, no las cien, y el servidor devuelve solo lo que esta pestaña no tiene.
+     El 2026-12-10 la lista pasó de 80 MB (las fotos van incrustadas), el servidor rechazó
+     186 guardados con 413 y el aviso decía «revisa que el servidor siga encendido»: nadie
+     podía guardar SU pieza por el peso de las ajenas. Ahora el tope mide una edición, y un
+     guardado que no entra dice por qué.
    La API imita a localStorage (get/set/remove con strings), así el resto del
    editor no cambia: cada módulo sigue haciendo JSON.parse(E.Store.get(clave)). */
 E.Store=(()=>{
@@ -813,9 +815,17 @@ E.Store=(()=>{
   const CLAVES=["identidad_editor_tpls_v1","identidad_editor_default_v1",
     "identidad_editor_ediciones_v1","identidad_editor_edicion_actual_v1",
     "identidad_editor_session_v1"];
+  /* listas de FUSION que viajan por elemento: solo se manda lo que cambió desde lo confirmado.
+     Lo cambiado se reconoce por la MARCA del elemento (su `mod` o su `fecha`, la mayor): todo lo que
+     toca una edición le pone una (E.Ediciones: persistir, renombrar, favorito, archivar). */
+  const PARCIAL={[CLAVE_EDICIONES]:true};
   const mem=Object.create(null);            // espejo: clave -> string (JSON) o ausente
-  const timers=Object.create(null);
-  let servidor=false, avisado=false;
+  const timers=Object.create(null), reintentos=Object.create(null), fallos=Object.create(null);
+  const conf=Object.create(null);           // clave -> {id: marca} de lo que el servidor tiene, visto desde aquí
+  const cola=Object.create(null);           // clave -> promesa del envío en curso (van de uno en uno)
+  const gen=Object.create(null);            // clave -> nº de escrituras locales (¿cambió mientras viajaba?)
+  let servidor=false, tope=0;               // tope: MB que el servidor admite por envío (0 = no lo dijo)
+  const LOTE=8*1024*1024;                   // un envío no pasa de esto si puede evitarlo
 
   const _lsGet=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
   const _lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true;}catch(_){return false;}};
@@ -871,37 +881,193 @@ E.Store=(()=>{
 
   function get(k){ return (k in mem)?mem[k]:_lsGet(k); }
 
-  function _enviar(claves){                 // {clave: string|null} -> POST /api/almacen
+  function _post(cuerpo){                    // un POST al almacén; rechaza con {estado, tope, error}
+    return fetch(SRV,{method:"POST",headers:{"Content-Type":"application/json"},body:cuerpo})
+      .then(r=>r.ok?r.json():r.json().catch(()=>({})).then(j=>Promise.reject(
+        {estado:r.status,tope:+(j&&j.tope_mb)||tope||0,error:(j&&(j.error||j.detail))||""})),
+        ()=>Promise.reject({estado:0}));       // sin respuesta: la red o el servidor
+  }
+  function _enviarEnteras(claves){           // {clave: string|null} -> POST /api/almacen, la clave entera
     const {cuerpo,enviadas}=_cuerpo(claves);
-    return fetch(SRV,{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify(cuerpo)}).then(r=>r.ok?r.json():Promise.reject(r.status))
-      .then(j=>{ _lapidasEnviadas(enviadas); return _alDia(j,claves); });
+    return _post(JSON.stringify(cuerpo)).then(j=>{ _lapidasEnviadas(enviadas); return _alDia(j,claves); });
   }
-  function _programar(k){                    // envío al servidor con pequeño debounce + 1 reintento
-    clearTimeout(timers[k]);
-    timers[k]=setTimeout(()=>{ const val=(k in mem)?mem[k]:null;
-      _enviar({[k]:val}).then(()=>_limpiar(k))
-        .catch(()=>_enviar({[k]:val}).then(()=>_limpiar(k)).catch(()=>_avisar(false)));
-    },300);
+
+  /* ---------------- envío POR ELEMENTO (las listas PARCIAL) ---------------- */
+  const _marcaDe=e=>(e&&typeof e==="object")?Math.max(+e.mod||0,+e.fecha||0):0;
+  const _idDe=(e,por)=>(e&&typeof e==="object"&&e[por]!=null&&e[por]!=="")?String(e[por]):null;
+  const _indice=(lista,por)=>{ const c={}; (Array.isArray(lista)?lista:[]).forEach(e=>{
+    const id=_idDe(e,por); if(id!==null)c[id]=_marcaDe(e); }); return c; };
+  /* lo que hay que mandar: lo que no tiene id (no se puede emparejar) y lo que cambió desde lo confirmado */
+  function _pendientes(k,lista){ const por=FUSION[k], c=conf[k]||(conf[k]={});
+    return lista.filter(e=>{ const id=_idDe(e,por); return id===null||c[id]!==_marcaDe(e); }); }
+  /* lo que esta pestaña tiene y en qué orden: [[id, marca confirmada]]; marca null = «la tengo con cambios
+     míos sin mandar: no me la devuelvas». Con esto el servidor conserva el orden y sabe qué ajeno devolver. */
+  function _conoce(k,lista){ const por=FUSION[k], c=conf[k]||{}, out=[];
+    lista.forEach(e=>{ const id=_idDe(e,por); if(id===null)return;
+      out.push([id,(id in c)&&c[id]===_marcaDe(e)?c[id]:null]); });
+    return out; }
+  function _reglaParcial(k,lista,lap){
+    const r={por:FUSION[k],borradas:lap||{},parcial:true,conoce:_conoce(k,lista)};
+    if(k===CLAVE_EDICIONES&&E.Ediciones&&E.Ediciones.reglaFusion)Object.assign(r,E.Ediciones.reglaFusion());
+    return r;
   }
+  const _mb=n=>(n/1048576).toFixed(1).replace(".",",");
+  const _bytes=t=>{ try{return new Blob([t]).size;}catch(_){return t.length;} };
+  function _lotes(pend){                     // [{id,marca,s,nombre}] -> lotes que no pasan de LOTE (ni del tope)
+    const max=tope?Math.min(LOTE,tope*1048576*0.6):LOTE, out=[]; let act=[], peso=0;
+    pend.forEach(x=>{ if(act.length&&peso+x.s.length>max){ out.push(act); act=[]; peso=0; }
+      act.push(x); peso+=x.s.length; });
+    if(act.length)out.push(act); return out;
+  }
+  async function _mandarLote(k,lista,lote,lap){
+    const cuerpo='{"claves":{'+JSON.stringify(k)+':['+lote.map(x=>x.s).join(",")+']},"fusion":'
+      +JSON.stringify({[k]:_reglaParcial(k,lista,lap)})+'}';
+    const sola=lote.length===1?lote[0]:null;
+    const grande=e=>Object.assign(e,{definitivo:true,nombre:sola.nombre,mb:_mb(_bytes(cuerpo))});
+    if(sola&&tope&&_bytes(cuerpo)>tope*1048576) throw grande({estado:413,tope});   // no cabe: ni se intenta
+    let j;
+    try{ j=await _post(cuerpo); }
+    catch(e){
+      if(e.estado!==413)throw e;
+      if(sola)throw grande(e);
+      /* el servidor no dijo su tope y el lote no entró: de una en una, que ninguna espere por otra */
+      let fallo=null;
+      for(const x of lote){ try{ await _mandarLote(k,lista,[x],lap); }catch(e2){ fallo=fallo||e2; } }
+      if(fallo)throw fallo; return;
+    }
+    _lapidasEnviadas({[k]:lap||{}});
+    const r=(j&&j.parciales&&j.parciales[k])||_deEntera(k,j&&j.fusionadas&&j.fusionadas[k],lote);
+    if(r)await _ponerAlDia(k,r,lote);
+  }
+  /* un servidor de antes del guardado parcial fusiona igual (conserva lo que no viene), pero devuelve la
+     lista ENTERA en `fusionadas`: se lee de ahí lo mismo que traería `parciales`. */
+  function _deEntera(k,entera,lote){
+    if(!Array.isArray(entera))return null;
+    const por=FUSION[k], c=conf[k]||{}, mios=new Map(lote.map(x=>[x.id,x]));
+    const r={elementos:[],iguales:[],faltan:[],orden:[],mods:{}};
+    entera.forEach(e=>{ const id=_idDe(e,por); if(id===null)return;
+      r.orden.push(id); r.mods[id]=_marcaDe(e);
+      if(mios.has(id)){ if(JSON.stringify(e)===mios.get(id).s)r.iguales.push(id); else r.elementos.push(e); }
+      else if(c[id]!==r.mods[id])r.elementos.push(e); });
+    return r;
+  }
+  /* mete en `lista` lo que no tenía, cada cosa detrás de la que la precede en el servidor (`orden`, sus ids) */
+  function _intercalar(lista,nuevos,orden,por){
+    const lugar=new Map(orden.map((id,i)=>[id,i])), de=e=>lugar.has(_idDe(e,por))?lugar.get(_idDe(e,por)):0;
+    nuevos.slice().sort((a,b)=>de(a)-de(b)).forEach(e=>{ let en=-1;
+      for(let i=de(e)-1;i>=0&&en<0;i--) en=lista.findIndex(x=>_idDe(x,por)===orden[i]);
+      lista.splice(en+1,0,e); });
+    return lista;
+  }
+  /* Arranque con una copia local pendiente (gana lo local): lo que el servidor tiene y la copia no conoce
+     entra ya, sin esperar a un guardado, salvo lo que esta pestaña borró y aún no confirmó. Hace falta porque
+     el envío parcial no manda nada si nada cambió, y entonces nadie devolvería lo ajeno (2026-11-23: «Recientes»
+     pedía una edición de otra pestaña y la copia local no la tenía). */
+  function _conLoAjeno(k,local,delServidor){
+    if(!Array.isArray(delServidor))return local;
+    let lista=null; try{ lista=JSON.parse(local); }catch(_){ }
+    if(!Array.isArray(lista))return local;
+    const por=FUSION[k], lap=_lapidas()[k]||{}, tengo=new Set(lista.map(e=>_idDe(e,por)));
+    const nuevos=delServidor.filter(e=>{ const id=_idDe(e,por); return id!==null&&!tengo.has(id)&&!(id in lap); });
+    if(!nuevos.length)return local;
+    return JSON.stringify(_intercalar(lista,nuevos,delServidor.map(e=>_idDe(e,por)),por));
+  }
+  /* La respuesta de un guardado parcial pasa al espejo. Regla: lo que cambió AQUÍ desde el envío no se pisa
+     (queda pendiente y se manda en el siguiente, donde el servidor lo une capa por capa); lo demás se pone como
+     lo tiene el servidor: lo que la fusión cambió, lo que agregó o tocó otra pestaña y lo que otra borró. */
+  async function _ponerAlDia(k,r,lote){
+    if(!r||!r.mods)return;                   // sin el índice del servidor no se toca nada
+    const por=FUSION[k], c=conf[k]||(conf[k]={}), mods=r.mods;
+    const iguales=new Set(r.iguales||[]), enviados=new Map(lote.filter(x=>x.id!==null).map(x=>[x.id,x]));
+    const traidos=new Map((r.elementos||[]).map(e=>[_idDe(e,por),e]));
+    for(const id of (r.faltan||[])){         // lo que no cupo en la respuesta, de una en una
+      try{ const q=await fetch("api/almacen-edicion?"+new URLSearchParams({clave:k,id}),{cache:"no-store"});
+        if(q.ok){ const j=await q.json(); if(j&&j.ok&&j.edicion)traidos.set(id,j.edicion); } }catch(_){} }
+    const marcas={}; enviados.forEach((x,id)=>{ if(iguales.has(id))marcas[id]=c[id]=x.marca; });
+    /* lo que entró tal cual es MÍO: quien vigila los cambios ajenos (E.Vivo) no tiene que volver a traérselo */
+    if(Object.keys(marcas).length)try{ window.dispatchEvent(new CustomEvent("almacen:guardado",{detail:{clave:k,marcas}})); }catch(_){}
+    const idos=Object.keys(c).filter(id=>!(id in mods)&&!enviados.has(id));       // otra pestaña los borró
+    const muertos=[...enviados.keys()].filter(id=>!(id in mods));                 // mandados y con lápida ajena
+    if(!traidos.size&&!idos.length&&!muertos.length)return;
+    /* de aquí en adelante, sin esperas: se lee el espejo, se toca y se deja, de una vez */
+    let lista=null; try{ lista=JSON.parse(mem[k]); }catch(_){ }
+    if(!Array.isArray(lista))return;
+    const pos=new Map(); lista.forEach((e,i)=>{ const id=_idDe(e,por); if(id!==null)pos.set(id,i); });
+    /* ¿sigue como cuando se mandó (lo enviado) o como lo confirmó el servidor (lo demás)? */
+    const intacto=id=>{ const e=lista[pos.get(id)], x=enviados.get(id);
+      return _marcaDe(e)===(x?x.marca:c[id]); };
+    const fuera=new Set(); let cambio=false;
+    idos.concat(muertos).forEach(id=>{
+      if(pos.has(id)&&!intacto(id))return;   // lo siguió editando: no se le quita de las manos
+      delete c[id]; if(pos.has(id)){ fuera.add(id); cambio=true; } });
+    const nuevos=[];
+    traidos.forEach((e,id)=>{ if(id===null)return;
+      if(!pos.has(id)){ nuevos.push(e); c[id]=_marcaDe(e); cambio=true; return; }
+      if(!intacto(id))return;
+      lista[pos.get(id)]=e; c[id]=_marcaDe(e); cambio=true; });
+    if(!cambio)return;
+    const salida=_intercalar(lista.filter(e=>!fuera.has(_idDe(e,por))),nuevos,r.orden||[],por);
+    mem[k]=JSON.stringify(salida); _espejo(k,mem[k]);
+    try{ window.dispatchEvent(new CustomEvent("almacen:fusion",{detail:{clave:k}})); }catch(_){}
+  }
+  async function _enviarParcial(k,val){
+    let lista=null; try{ lista=JSON.parse(val); }catch(_){ }
+    if(!Array.isArray(lista))return _enviarEnteras({[k]:val});
+    const por=FUSION[k];
+    const pend=_pendientes(k,lista).map(e=>({id:_idDe(e,por),marca:_marcaDe(e),s:JSON.stringify(e),nombre:e&&e.nombre}));
+    const lap={...(_lapidas()[k]||{})};
+    if(!pend.length&&!Object.keys(lap).length)return;      // nada cambió: no hay nada que mandar
+    const lotes=_lotes(pend); if(!lotes.length)lotes.push([]);
+    /* un lote que falla no detiene a los demás: cada edición se guarda por su cuenta */
+    let fallo=null;
+    for(let i=0;i<lotes.length;i++){
+      try{ await _mandarLote(k,lista,lotes[i],i?{}:lap); }catch(e){ fallo=fallo||e; } }
+    if(fallo)throw fallo;
+  }
+  /* de uno en uno por clave: el siguiente ya ve lo que confirmó el anterior y no lo repite */
+  function _enSerie(k,f){ const p=(cola[k]||Promise.resolve()).then(f,f); cola[k]=p.catch(()=>{}); return p; }
+
+  function _enviar(claves){                 // {clave: string|null} -> al servidor; las PARCIAL, por elemento
+    const enteras={}, pasos=[];
+    for(const k in claves){
+      if(PARCIAL[k]&&claves[k]!=null)pasos.push(_enSerie(k,()=>_enviarParcial(k,claves[k])));
+      else enteras[k]=claves[k]; }
+    if(Object.keys(enteras).length)pasos.push(_enviarEnteras(enteras));
+    return Promise.all(pasos);
+  }
+  function _programar(k,espera){             // envío al servidor con pequeño debounce + 1 reintento
+    clearTimeout(timers[k]); clearTimeout(reintentos[k]); reintentos[k]=0;
+    timers[k]=setTimeout(()=>{ const val=(k in mem)?mem[k]:null, g=gen[k];
+      const hecho=()=>{ fallos[k]=0; if(gen[k]===g)_limpiar(k); _guardado(); };   // si cambió mientras viajaba, sigue pendiente
+      _enviar({[k]:val}).then(hecho).catch(e1=>{
+        if(e1&&e1.definitivo){ _avisar(e1); return; }               // no cabe: repetirlo no cambia nada
+        return _enviar({[k]:val}).then(hecho).catch(e=>{ _avisar(e);
+          if(!(e&&e.definitivo))_reintentar(k); }); });
+    },espera==null?300:espera);
+  }
+  /* un fallo pasajero (la red, el servidor reiniciando) no deja el cambio esperando a que alguien toque algo */
+  function _reintentar(k){ clearTimeout(reintentos[k]);
+    const espera=Math.min(120000,20000*Math.pow(2,fallos[k]||0)); fallos[k]=(fallos[k]||0)+1;   // 20 s, 40 s… 2 min
+    reintentos[k]=setTimeout(()=>{ if(_dirty().has(k))_programar(k,0); },espera); }
   function set(k,v){                         // v: string (JSON) — misma semántica que localStorage
-    mem[k]=v; const okLocal=_espejo(k,v);
+    mem[k]=v; gen[k]=(gen[k]||0)+1; const okLocal=_espejo(k,v);
     if(servidor){ _marcar(k); _programar(k); return true; }
-    if(!okLocal){ _avisar(true); return false; }   // sin servidor y sin espacio: grave, avisar
+    if(!okLocal){ _avisar({espacio:true}); return false; }   // sin servidor y sin espacio: grave, avisar
     return true;
   }
   function remove(k){
-    delete mem[k]; _lsDel(k); _limpiar(k);
+    delete mem[k]; delete conf[k]; _lsDel(k); _limpiar(k);
     if(servidor) fetch(SRV,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({clave:k,borrar:true})}).catch(()=>{});
   }
   async function boot(){                     // lee el estado durable ANTES de abrir nada
     let claves=null;
     try{ const r=await fetch(SRV,{cache:"no-store"});
-      if(r.ok){const j=await r.json(); if(j&&j.ok){servidor=true;claves=j.claves||{};}} }
+      if(r.ok){const j=await r.json(); if(j&&j.ok){servidor=true;claves=j.claves||{};tope=+j.tope_mb||0;}} }
     catch(_){ servidor=false; }
     if(servidor){
       const dirty=_dirty();
+      for(const k in PARCIAL)conf[k]=_indice(claves[k],FUSION[k]);   // lo que el servidor ya tiene: no se reenvía
       for(const k in claves){
         if(dirty.has(k)){
           if(_lsGet(k)!=null)continue;                    // dirty = lo local gana (abajo)…
@@ -914,7 +1080,8 @@ E.Store=(()=>{
       const reenviar={};
       for(const k of new Set([...CLAVES,...dirty])){ const local=_lsGet(k);
         if(local==null)continue;
-        if(dirty.has(k) || !(k in claves)){ mem[k]=local; reenviar[k]=local; } }
+        if(dirty.has(k) || !(k in claves)){
+          mem[k]=reenviar[k]=PARCIAL[k]?_conLoAjeno(k,local,claves[k]):local; } }
       if(Object.keys(reenviar).length){
         const envio=_enviar(reenviar).then(()=>{ const s=_dirty();
           Object.keys(reenviar).forEach(k=>s.delete(k)); _dirtyGuardar(s);
@@ -928,15 +1095,42 @@ E.Store=(()=>{
   function flush(){                          // al cerrar/refrescar: empuja lo pendiente de una vez
     if(!servidor)return; const dirty=_dirty(); if(!dirty.size)return;
     const claves={}; dirty.forEach(k=>{ claves[k]=(k in mem)?mem[k]:_lsGet(k); });
-    const cuerpo=JSON.stringify(_cuerpo(claves).cuerpo);   // las lápidas quedan hasta el próximo envío confirmado
+    const c=_cuerpo(claves).cuerpo;                        // las lápidas quedan hasta el próximo envío confirmado
+    /* de las listas PARCIAL sale solo lo pendiente, como en cualquier otro guardado */
+    for(const k in c.claves){ if(!PARCIAL[k]||!Array.isArray(c.claves[k]))continue;
+      const lista=c.claves[k]; c.claves[k]=_pendientes(k,lista);
+      c.fusion[k]=_reglaParcial(k,lista,c.fusion[k].borradas); }
+    const cuerpo=JSON.stringify(c);
     try{ const blob=new Blob([cuerpo],{type:"application/json"});
       if(navigator.sendBeacon&&navigator.sendBeacon(SRV,blob))return; }catch(_){}
     try{ const x=new XMLHttpRequest(); x.open("POST",SRV,false);   // respaldo síncrono
       x.setRequestHeader("Content-Type","application/json"); x.send(cuerpo); }catch(_){}
   }
   /* AVISO en voz alta (banner rojo fijo, no un toast pasajero): un guardado que no
-     se pudo persistir jamás debe pasar inadvertido. Ofrece descargar respaldo. */
-  function _avisar(sinEspacio){ if(avisado)return; avisado=true;
+     se pudo persistir jamás debe pasar inadvertido. Ofrece descargar respaldo.
+     Dice el MOTIVO, porque de él depende qué hacer: el 2026-12-10 el servidor estaba encendido y
+     rechazaba el guardado por su tamaño (413), y el aviso mandaba a revisar que siguiera encendido. */
+  function _motivo(e){ e=e||{};
+    if(e.espacio)return "No se pudo guardar: el almacenamiento del navegador está lleno. Enciende el servidor (./abrir-editor.sh) o descarga un respaldo para no perder tu trabajo.";
+    if(e.estado===413){
+      const t=e.tope?" de "+e.tope+" MB":"";
+      return (e.nombre?"«"+e.nombre+"» no se guardó: pesa "+(e.mb||"?")+" MB y pasa el tope"+t+" del servidor por guardado. Aligera sus fotos"
+        :"Un cambio no se guardó: el envío pasa el tope"+t+" del servidor. Avisa a quien administra el sistema")
+        +"; mientras tanto, descarga un respaldo.";
+    }
+    if(e.estado===401||e.estado===403)return "Un cambio no se guardó: la sesión venció. Vuelve a entrar en otra pestaña y sigue aquí; mientras tanto, descarga un respaldo.";
+    if(e.estado&&![502,503,504].includes(e.estado))
+      return "Un cambio no se guardó: el servidor respondió "+e.estado+(e.error?" («"+String(e.error).slice(0,140)+"»)":"")+". Descarga un respaldo y avisa a quien administra el sistema.";
+    return "Un cambio no se pudo guardar en el despacho: el servidor no responde. Se reintenta solo; mientras tanto, descarga un respaldo.";
+  }
+  /* un guardado que por fin entra retira el aviso: lo pendiente ya viajó con él */
+  function _guardado(){
+    /* el servidor volvió: lo que esperaba su reintento sale ya, sin aguardar a su turno */
+    for(const k in reintentos){ if(!reintentos[k])continue;
+      clearTimeout(reintentos[k]); reintentos[k]=0; if(_dirty().has(k))_programar(k,0); }
+    const b=document.getElementById("store-alerta"); if(!b||!b.remove)return;
+    if(_dirty().size)return; b.remove(); try{ toast("Guardado en el despacho ✓"); }catch(_){} }
+  function _avisar(e){
     let b=document.getElementById("store-alerta");
     if(!b){ b=document.createElement("div"); b.id="store-alerta";
       b.style.cssText="position:fixed;left:0;right:0;top:0;z-index:99999;background:var(--est-peligro-relleno);"
@@ -944,15 +1138,13 @@ E.Store=(()=>{
         +"gap:12px;align-items:center;box-shadow:var(--est-sombra-menu)";
       document.body.appendChild(b); }
     const msg=document.createElement("span"); msg.style.flex="1";
-    msg.textContent=sinEspacio
-      ? "No se pudo guardar: el almacenamiento del navegador está lleno. Enciende el servidor (./abrir-editor.sh) o descarga un respaldo para no perder tu trabajo."
-      : "Un cambio no se pudo guardar en el despacho (servidor). Revisa que el servidor siga encendido; mientras tanto, descarga un respaldo.";
+    msg.textContent=_motivo(e);
     const bkp=document.createElement("button"); bkp.textContent="Descargar respaldo";
     bkp.style.cssText="background:var(--est-texto);color:var(--est-sup-1);border:0;border-radius:var(--est-radio);padding:6px 12px;font:inherit;cursor:pointer";
     bkp.onclick=()=>{try{E.Tpl.backupAll();}catch(_){}};
     const cerrar=document.createElement("button"); cerrar.textContent="Ocultar";
     cerrar.style.cssText="background:transparent;color:var(--est-texto);border:1px solid color-mix(in srgb,var(--est-texto) 50%,transparent);border-radius:var(--est-radio);padding:6px 12px;cursor:pointer;font:inherit";
-    cerrar.onclick=()=>{b.remove();avisado=false;};
+    cerrar.onclick=()=>{b.remove();};
     b.replaceChildren(msg,bkp,cerrar);
   }
   return {get,set,remove,boot,flush,borrarElemento,servidorActivo:()=>servidor};
@@ -3125,7 +3317,7 @@ E.Banco=(()=>{
     try{const r=await fetch("api/imagenes",{cache:"no-store"});
       if(r.ok){const arr=await r.json();
         // normalizar a la MISMA forma que el banco embebido: {name, src, credito}
-        viva=arr.map(f=>({name:f.name,src:f.url,credito:f.credito||"",carpeta:f.carpeta||""}));
+        viva=arr.map(f=>({name:f.name,src:f.url,url:f.url,credito:f.credito||"",carpeta:f.carpeta||"",mediateca:f.mediateca}));
         return true;}
     }catch(_){}
     return false;
@@ -3257,7 +3449,7 @@ E.Panels=(()=>{
         ${act?`<p class="note" style="margin:8px 0 4px">Editando ahora: <b>${esc(act.nombre)}</b> · ${act.paginas.length} pág.</p>`:``}
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin:8px 0">${chip("recientes","Recientes")}${chip("favoritos","★ Favoritos")}${chip("archivados","Archivados")}</div>
         <div id="edi-lista"></div>
-        <p class="note" style="margin-top:8px">Cada trabajo se guarda solo aquí. Ábrelo para seguir editándolo o <b>duplícalo</b> para una variante. Una edición puede volverse <b>plantilla</b> (Guardar ▾).</p>`;
+        <p class="note" style="margin-top:8px">Cada trabajo se guarda solo aquí. Ábrelo para seguir editándolo. <b>Un tema, una pieza</b>: las ediciones del mismo tema se unen solas como páginas; «Separar» (en la tira de páginas) y «Unir aquí» lo corrigen a mano. Una edición puede volverse <b>plantilla</b> (Guardar ▾).</p>`;
       const cont=lp.querySelector("#edi-lista");
       cont.innerHTML= eds.length? eds.map(e=>`
         <div class="tpl-card${act&&act.id===e.id?" on":""}" data-edi="${e.id}" style="${act&&act.id===e.id?'border-color:var(--est-acento-linea)':''}">
@@ -3266,6 +3458,7 @@ E.Panels=(()=>{
             <small>${fecha(e.fecha)}${e.favorito?" · ★":""}${e.archivado?" · archivada":""}</small>
             <div class="tpl-mini"><button data-eact="open" data-i="${e.id}">Abrir</button>
               <button data-eact="dup" data-i="${e.id}">Duplicar</button>
+              ${act&&act.id!==e.id?`<button data-eact="unir" data-i="${e.id}" title="Sus páginas pasan a ser páginas de la pieza abierta">Unir aquí</button>`:""}
               <button data-eact="fav" data-i="${e.id}">${e.favorito?"★":"☆"}</button>
               <button data-eact="arch" data-i="${e.id}">${e.archivado?"Restaurar":"Archivar"}</button>
               <button data-eact="del" data-i="${e.id}">Eliminar</button></div></div></div>`).join("")
@@ -3280,6 +3473,7 @@ E.Panels=(()=>{
       lp.querySelectorAll("[data-eact]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); const id=b.dataset.i, a=b.dataset.eact;
         if(a==="open"){E.Ediciones.abrir(id);}
         else if(a==="dup"){const c=E.Ediciones.duplicar(id); if(c)E.Ediciones.abrir(c.id);}
+        else if(a==="unir"){E.Ediciones.unirAqui(id);}
         else if(a==="fav"){E.Ediciones.favorito(id);}
         else if(a==="arch"){E.Ediciones.archivar(id);}
         else if(a==="del"){ if(confirm("¿Eliminar esta edición? No se puede deshacer."))E.Ediciones.borrar(id); }
@@ -3435,14 +3629,14 @@ E.Panels=(()=>{
         <button class="p-btn" id="img-selmodo" style="width:100%;margin-top:8px">${bancoModoSel?"✓ Modo selección (lote) activo":"☑ Seleccionar varias (modo lote)"}</button>`+
         (banco.length?(()=>{ const cs=[...new Set(banco.map(f=>f.carpeta||"General"))].sort();
           const chip=(v,t)=>`<button class="tagchip${bancoFiltro===v?" on":""}" data-tag="${v}">${t}</button>`;
-          return `<input type="search" id="bancoq" placeholder="Buscar foto: nombre, carpeta, crédito…" value="${String(bancoQ).replace(/"/g,"&quot;")}" style="width:100%;margin-top:14px">
-          <div class="p-title" style="margin-top:10px">Banco por etiquetas (${banco.length})${srv?` <button id="img-refresh" title="Releer la carpeta ahora" aria-label="Releer la carpeta" style="float:right;background:none;border:0;cursor:pointer;font:inherit">${icono("refrescar")}</button>`:""}</div>
-          <div id="bancotags" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px">${chip("","Todas")}${cs.map(c=>chip(c,c)).join("")}</div>
+          return `<input type="search" id="bancoq" placeholder="Buscar: título, pie, lugar, etiqueta, álbum…" value="${String(bancoQ).replace(/"/g,"&quot;")}" style="width:100%;margin-top:14px">
+          <div class="p-title" style="margin-top:10px">Banco de fotos (${banco.length.toLocaleString("es-PE")})${srv?` <button id="img-refresh" title="Releer el banco ahora" aria-label="Releer el banco" style="float:right;background:none;border:0;cursor:pointer;font:inherit">${icono("refrescar")}</button>`:""}</div>
+          ${cs.length>1?`<div id="bancotags" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px">${chip("","Todas")}${cs.map(c=>chip(c,c)).join("")}</div>`:""}
           <div id="bancogrid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>`;})()+`
         <p class="note" style="margin-top:8px">El <b>crédito</b> de cada foto CC es obligatorio al publicar (aparece en el nombre de la capa y en un aviso al insertarla).</p>`
         :`<p class="note" style="margin-top:10px">Banco de fotos vacío ${srv?"(agrega fotos a <code>recursos/</code>)":"(falta <code>imgbank.js</code>)"}.</p>`)+
         (srv
-          ?`<p class="note" style="margin-top:10px"><b>Carpeta vinculada</b>: lo que subas se guarda en <code>recursos/</code>; las fotos que agregues a mano a esa carpeta aparecen aquí (pulsa «Releer la carpeta», junto a «Banco por etiquetas», o vuelve al editor).</p>`
+          ?`<p class="note" style="margin-top:10px">El banco es la <b>Mediateca</b>: lo que ella muestra en «Todas», por día; lo que subas aquí también entra a ella.</p>`
           :`<p class="note" style="margin-top:10px">Consejo (F10): doble clic en un marco para subir/reemplazar. Para vincular una carpeta y sincronizar, abre el editor con <code>abrir-editor.sh</code>.</p>`)+
         `<p class="note" style="margin-top:10px">También puedes <b>arrastrar y soltar</b> una imagen sobre el lienzo (desde tu explorador de archivos o desde este banco) y elegir si va como <b>imagen</b> o como <b>fondo</b>.</p>`;
 
@@ -3483,50 +3677,45 @@ E.Panels=(()=>{
       const bg2=lp.querySelector("#bancogrid");
       if(bg2&&banco.length){
         const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-        const q=bancoQ.toLowerCase().trim();
-        const vis=(bancoFiltro?banco.filter(f=>(f.carpeta||"General")===bancoFiltro):banco)
-          .filter(f=>!q||((f.name||"")+" "+(f.credito||"")+" "+(f.carpeta||"")).toLowerCase().includes(q));
-        /* subgrupo = ruta de subcarpetas dentro de la etiqueta (sin el archivo) */
-        const subgrupoDe=f=>{ let r=(f.name||"").split(" / ").slice(0,-1);
-          if(bancoFiltro && r[0]===bancoFiltro) r=r.slice(1);
-          return r.join("  ›  ") || (bancoFiltro?"· directas en la etiqueta ·":"General"); };
-        /* agrupar manteniendo el orden de aparición */
-        const grupos=new Map();
-        vis.forEach((f,i)=>{ const g=subgrupoDe(f); if(!grupos.has(g))grupos.set(g,[]); grupos.get(g).push({f,i}); });
-        const celda=(f,i)=>{ const sel=bancoSel.has(f.src);
-          return `<button class="icon-cell${sel?" sel":""}" data-b="${i}" draggable="${!bancoModoSel}" title="${esc(f.name)}${f.credito?" · "+esc(f.credito):""}" style="position:relative;aspect-ratio:4/3;padding:0;overflow:hidden"><img src="${f.src}" loading="lazy" style="width:100%;height:100%;object-fit:cover;border-radius:7px">${bancoModoSel?`<span class="selmark">${sel?"✓":""}</span>`:""}</button>`; };
-        let html="";
-        for(const [g,items] of grupos){
-          const todosSel=items.every(x=>bancoSel.has(x.f.src));
-          html+=`<div class="banco-sep" style="grid-column:1/-1"><span class="sep-linea"></span>`
-            +`<span class="sep-nom">${esc(g)}</span>`
+        /* El banco es la Mediateca (lo de «Todas», por día y en su orden) y, al final, lo propio del editor.
+           estudio-banco.js pone la búsqueda, los días y el pintado por partes; sin él (servidor viejo), la lista plana.
+           Cada celda pinta la MINIATURA (antes la foto entera: un banco de 1 146 fotos pedía 1 146 originales). */
+        const EB=window.EstudioBanco||{coincide:(f,q)=>!q||((f.name||"")+" "+(f.credito||"")+" "+(f.carpeta||"")).toLowerCase().includes(q.toLowerCase()),
+          agrupar:l=>[{nombre:"",items:l}],titulo:f=>f.name||"",miniatura:u=>u,
+          pintar:(c,g,o)=>{ c.innerHTML=g[0].items.slice(0,240).map(o.celda).join(""); o.alPintar([...c.children]); }};
+        const vis=(bancoFiltro?banco.filter(f=>(f.carpeta||"General")===bancoFiltro):banco).filter(f=>EB.coincide(f,bancoQ.trim()));
+        vis.forEach((f,i)=>{ f.__v=i; });
+        const grupos=EB.agrupar(vis), porNombre=new Map(grupos.map(g=>[g.nombre,g.items]));
+        const celda=f=>{ const sel=bancoSel.has(f.src);
+          return `<button class="icon-cell${sel?" sel":""}" data-b="${f.__v}" draggable="${!bancoModoSel}" title="${esc(EB.titulo(f))}${f.credito?" · "+esc(f.credito):""}" style="position:relative;aspect-ratio:4/3;padding:0;overflow:hidden"><img src="${esc(EB.miniatura(f.src))}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;border-radius:7px">${bancoModoSel?`<span class="selmark">${sel?"✓":""}</span>`:""}</button>`; };
+        /* en modo lote, el separador de cada grupo (día) selecciona o quita el grupo entero */
+        const separador=g=>{ const todosSel=g.items.every(f=>bancoSel.has(f.src));
+          return `<div class="banco-sep est-banco-grupo" style="grid-column:1/-1"><span class="est-banco-grupo__nombre">${esc(g.nombre)}</span>`
             +(bancoModoSel
-               ?`<button class="sep-sel${todosSel?" on":""}" data-selgrupo="${esc(g)}">${todosSel?"✓ grupo":"+ grupo"}</button>`
-               :`<span class="sep-cnt">${items.length}</span>`)
-            +`<span class="sep-linea"></span></div>`;
-          html+=items.map(({f,i})=>celda(f,i)).join("");
-        }
-        bg2.innerHTML=html || `<p class="note" style="grid-column:1/-1">Sin fotos en «${esc(bancoFiltro)}».</p>`;
-        bg2.querySelectorAll("[data-b]").forEach(b=>{
-          const f=vis[+b.dataset.b];
-          b.onclick=()=>{
-            if(bancoModoSel){ if(bancoSel.has(f.src))bancoSel.delete(f.src); else bancoSel.add(f.src);
-              paintLoteBar(); paintGruposSel(); b.classList.toggle("sel"); b.querySelector(".selmark").textContent=bancoSel.has(f.src)?"✓":""; return; }
-            insertar(f.src, f.credito?f.name+" · "+f.credito:f.name, f.credito||""); };
-          b.ondragstart=e=>{ if(bancoModoSel){e.preventDefault();return;}
-            e.dataTransfer.setData("application/x-identidad-banco",JSON.stringify({src:f.src,name:f.name,credito:f.credito||""}));
-            e.dataTransfer.effectAllowed="copy"; };
-        });
-        /* seleccionar / quitar TODO un subgrupo con un clic en su separador */
+               ?`<button class="sep-sel${todosSel?" on":""}" data-selgrupo="${esc(g.nombre)}">${todosSel?"✓ grupo":"+ grupo"}</button>`
+               :`<span class="est-banco-grupo__n">${g.items.length}</span>`)+`</div>`; };
+        /* seleccionar / quitar TODO un grupo con un clic en su separador */
         function paintGruposSel(){ bg2.querySelectorAll("[data-selgrupo]").forEach(btn=>{
-          const items=grupos.get(btn.dataset.selgrupo)||[]; const todos=items.length&&items.every(x=>bancoSel.has(x.f.src));
+          const items=porNombre.get(btn.dataset.selgrupo)||[]; const todos=items.length&&items.every(f=>bancoSel.has(f.src));
           btn.classList.toggle("on",todos); btn.textContent=todos?"✓ grupo":"+ grupo"; }); }
-        bg2.querySelectorAll("[data-selgrupo]").forEach(btn=>btn.onclick=()=>{
-          const items=grupos.get(btn.dataset.selgrupo)||[];
-          const todos=items.every(x=>bancoSel.has(x.f.src));
-          items.forEach(x=>{ if(todos)bancoSel.delete(x.f.src); else bancoSel.add(x.f.src); });
-          paint();   // repinta con las marcas del grupo
-        });
+        EB.pintar(bg2,grupos,{celda,separador,lote:60,
+          vacio:`<p class="note" style="grid-column:1/-1">${bancoQ.trim()?"Nada coincide con «"+esc(bancoQ.trim())+"».":"Sin fotos en «"+esc(bancoFiltro)+"»."}</p>`,
+          alPintar:nodos=>nodos.forEach(el=>{
+            if(el.dataset.b==null){ const btn=el.querySelector("[data-selgrupo]");
+              if(btn)btn.onclick=()=>{ const items=porNombre.get(btn.dataset.selgrupo)||[];
+                const todos=items.every(f=>bancoSel.has(f.src));
+                items.forEach(f=>{ if(todos)bancoSel.delete(f.src); else bancoSel.add(f.src); });
+                paint(); };   // repinta con las marcas del grupo
+              return; }
+            const f=vis[+el.dataset.b];
+            el.onclick=()=>{
+              if(bancoModoSel){ if(bancoSel.has(f.src))bancoSel.delete(f.src); else bancoSel.add(f.src);
+                paintLoteBar(); paintGruposSel(); el.classList.toggle("sel"); el.querySelector(".selmark").textContent=bancoSel.has(f.src)?"✓":""; return; }
+              insertar(f.src, f.credito?f.name+" · "+f.credito:f.name, f.credito||""); };
+            el.ondragstart=e=>{ if(bancoModoSel){e.preventDefault();return;}
+              e.dataTransfer.setData("application/x-identidad-banco",JSON.stringify({src:f.src,name:f.name,credito:f.credito||""}));
+              e.dataTransfer.effectAllowed="copy"; };
+          })});
         /* barra de acciones del lote (solo en modo selección) */
         function paintLoteBar(){
           let bar=lp.querySelector("#lotebar");
@@ -4686,6 +4875,15 @@ E.Ediciones=(()=>{
   let actual=null, _t=0;
   const snapPag=()=>({doc:deep(E.State.st.doc),objects:deep(E.State.st.objects),
     pal:E.State.st.pal,palVar:E.State.st.palVar,palRoles:E.State.st.palRoles});
+  /* Cada PÁGINA tiene su `id` (2026-12-15): el servidor las empareja por él cuando todas lo tienen, y por posición si
+     no. Por posición, una pestaña que guardaba mientras otra separaba, borraba o reordenaba páginas cruzaba las capas
+     de una página con otra; con piezas de muchas páginas (un tema, una pieza) eso dejó de ser raro. A las páginas que
+     no lo tienen se les da uno DETERMINISTA (edición + posición): dos pestañas que abren a la vez ponen el mismo. */
+  const pidNuevo=()=>"pg"+uid();
+  function idsDePagina(e){ if(!e||!Array.isArray(e.paginas))return e; const vistos=new Set();
+    e.paginas.forEach((p,i)=>{ if(!p)return; let id=p.id||("pg-"+e.id+"-"+i);
+      while(vistos.has(id))id+="b"; vistos.add(id); p.id=id; });
+    return e; }
   /* Abrir una página CONSERVA el id de cada capa. Antes se rehacían todos al abrir: dos pestañas
      sobre la misma pieza veían ids distintos para las mismas capas, así que ninguna fusión por capa
      podía emparejarlas y lo que añadía una se DUPLICABA en vez de actualizarse (2026-11-29: un fondo
@@ -4703,7 +4901,10 @@ E.Ediciones=(()=>{
     E.State.setSel([]); E.View.applyDocSize(); E.Render.all(); E.View.fit();
     if(E.Panels.syncDocSel)E.Panels.syncDocSel();
   }
-  function sincronizar(){ if(actual&&actual.paginas[actual.pag]) actual.paginas[actual.pag]=snapPag(); }
+  /* la página conserva lo suyo que no es del lienzo: su `id`, su `nombre` (la variante) y su `origen` (la edición de la
+     que vino). Su `mod` dice que ESTA pestaña está en ella: el servidor deja sus campos y, si otra la separó o la borró
+     mientras tanto, la conserva (alguien la estaba editando). */
+  function sincronizar(){ if(actual&&actual.paginas[actual.pag]) actual.paginas[actual.pag]={...actual.paginas[actual.pag],...snapPag(),mod:Date.now()}; }
   function persistir(){ if(!actual)return; sincronizar(); actual.fecha=Date.now();
     const a=lista(), i=a.findIndex(e=>e.id===actual.id);
     if(i>=0)a[i]=actual; else a.unshift(actual);
@@ -4727,7 +4928,7 @@ E.Ediciones=(()=>{
   function nueva(nombre,pagina){
     actual={id:"e"+Date.now()+"-"+Math.floor(Math.random()*1e4),
       nombre:nombre||("Edición · "+new Date().toLocaleDateString("es-PE")),
-      fecha:Date.now(),favorito:false,archivado:false,paginas:[pagina||snapPag()],pag:0};
+      fecha:Date.now(),favorito:false,archivado:false,paginas:[{...(pagina||snapPag()),id:pidNuevo()}],pag:0};
     persistir(); return actual;
   }
   /* ---- fusión por capa: qué sabía ESTA pestaña al abrir ----
@@ -4741,23 +4942,27 @@ E.Ediciones=(()=>{
     (e&&e.paginas||[]).forEach(p=>(p&&p.objects||[]).forEach(o=>{ if(o&&o.id)ids.push(o.id); }));
     return ids; }
   function anotarBase(e){ e=e||actual; if(!e){base=null;return;}
-    base={id:e.id,pag:(e.paginas||[]).length,capas:_capasDe(e)}; }
+    base={id:e.id,pag:(e.paginas||[]).length,capas:_capasDe(e),paginas:(e.paginas||[]).map(p=>p&&p.id).filter(Boolean)}; }
   function apuntarCapasBorradas(ids){ const t=Date.now();
     (ids||[]).forEach(id=>{ if(id)tumbasCapas[id]=t; }); }
   function reglaFusion(){
     const r={capas:true};
     if(Object.keys(tumbasCapas).length)r.capas_borradas={...tumbasCapas};
-    if(base&&actual&&base.id===actual.id)r.base={[base.id]:{pag:base.pag,capas:base.capas}};
+    if(base&&actual&&base.id===actual.id)r.base={[base.id]:{pag:base.pag,capas:base.capas,paginas:base.paginas}};
     return r;
   }
 
-  function abrir(id){ const e=lista().find(x=>x.id===id); if(!e)return false;
-    actual=deep(e); actual.pag=Math.min(actual.pag||0,(actual.paginas.length||1)-1);
+  /* `pag` (opcional): la página con que abre; sin ella, la última en que se trabajó */
+  function abrir(id,pag){ const e=lista().find(x=>x.id===id); if(!e)return false;
+    actual=idsDePagina(deep(e)); actual.pag=Math.max(0,Math.min(pag!=null?pag:(actual.pag||0),(actual.paginas.length||1)-1));
     cargarPag(actual.paginas[actual.pag]); E.History.snap("Edición: "+actual.nombre);
     E.Store.set(CURK,id); pintarPaginas(); programarMini(); anotarBase(actual);
     toast("Edición abierta: "+actual.nombre); return true; }
+  /* Duplicar la EDICIÓN entera es pedir otra pieza a propósito: nace «sin tema» (tema "") para que la regla de un
+     tema, una pieza no la vuelva a unir. Para una variante del mismo tema está «Duplicar página». */
   function duplicar(id){ const e=lista().find(x=>x.id===id)||actual; if(!e)return null;
-    const c=deep(e); c.id="e"+Date.now()+"-"+Math.floor(Math.random()*1e4);
+    const c=deep(e); c.id="e"+Date.now()+"-"+Math.floor(Math.random()*1e4); c.tema=""; delete c.unidas;
+    (c.paginas||[]).forEach(p=>{ delete p.origen; p.id=pidNuevo(); });
     c.nombre=e.nombre.replace(/ \(copia.*\)$/,"")+" (copia)"; c.fecha=Date.now(); c.favorito=false; c.archivado=false;
     (c.paginas||[]).forEach(p=>(p.objects||[]).forEach(o=>{ o.id=uid(); }));   // capas nuevas: la copia es otra pieza
     const a=lista(); a.unshift(c); guardarLista(a); toast("Edición duplicada: "+c.nombre); return c; }
@@ -4765,7 +4970,8 @@ E.Ediciones=(()=>{
      de cada edición); `fecha` ya cambia en cada autoguardado, `mod` cubre lo demás. */
   function renombrar(id,nombre){ nombre=(nombre||"").trim(); if(!nombre)return; const t=Date.now();
     if(actual&&actual.id===id){actual.nombre=nombre; actual.mod=t;}
-    const a=lista(),i=a.findIndex(x=>x.id===id); if(i>=0){a[i].nombre=nombre;a[i].mod=t;guardarLista(a);} pintarPaginas(); }
+    const a=lista(),i=a.findIndex(x=>x.id===id); if(i>=0){a[i].nombre=nombre;a[i].mod=t;guardarLista(a);} pintarPaginas();
+    agruparPorTema(); }   // un nombre nuevo puede decir que es de un tema que ya tiene su pieza
   function favorito(id){ const a=lista(),i=a.findIndex(x=>x.id===id), t=Date.now();
     if(i>=0){a[i].favorito=!a[i].favorito; a[i].mod=t; if(actual&&actual.id===id){actual.favorito=a[i].favorito; actual.mod=t;} guardarLista(a);} }
   function archivar(id){ const a=lista(),i=a.findIndex(x=>x.id===id), t=Date.now();
@@ -4776,10 +4982,165 @@ E.Ediciones=(()=>{
   /* el servidor trajo ediciones de otra pestaña: el panel abierto las muestra */
   window.addEventListener("almacen:fusion",ev=>{ if(!ev.detail||ev.detail.clave!==LSK)return;
     try{ if(E.Panels.panelActual()==="edi")E.Panels.paint(); }catch(_){} });
+  /* ===================== UN TEMA, UNA PIEZA (Edison, 2026-12-15) =====================
+     «Las piezas del mismo tema son una sola pieza con diferentes páginas»: las nueve alternativas de la Batalla de
+     Ayacucho, los diez saludos a Quispillaccta y los dieciocho a Huanta eran cada uno una edición suelta, y Recientes
+     se llenaba de la misma pieza. La regla:
+
+     · El TEMA de una edición es su campo `tema` si lo tiene ("" = sin tema: no se une nunca) o, si no, lo que dice su
+       nombre con la forma de siempre, «Tipo · tema · variante… · fecha»: las dos primeras partes.
+     · Las ediciones vivas (no archivadas) del mismo tema son UNA: se unen en la más antigua —o en la que ya es la pieza
+       del tema— y cada una pasa a ser una página suya, con la variante como `nombre` de la página y su id en `origen`.
+       No se juntan las copias de una plantilla, que se llaman como ella («El Dato · 1,000 · 13/11/2026»): un nombre de
+       dos partes que es el de una plantilla solo se une si alguna dice además su variante o ya es la pieza del tema.
+     · Se aplica al abrir el editor, al renombrar y cuando llega del servidor una edición nueva (un guion o una pestaña
+       vieja): no depende de que alguien se acuerde.
+
+     Por qué así, y no de otra forma:
+     · Las páginas de la pieza que se queda NO cambian de lugar; las que llegan van al final. El servidor empareja las
+       páginas por posición (`fusionar_edicion` de Ruray): mover una pondría las capas de una en otra.
+     · Todo es determinista (qué pieza se queda, el orden, los ids de capa que chocan): dos pestañas que unan a la vez
+       escriben lo mismo, y el servidor lo empareja sin duplicar.
+     · Las unidas se borran con lápida, y la pieza que queda las recuerda en `unidas`: un enlace viejo (#edicion=<id>
+       de Recientes, la edición abierta de otra pestaña) abre la pieza en su página. Si una pestaña vieja sigue
+       editando una unida y la resucita, la próxima unión REEMPLAZA sus páginas en vez de repetirlas.
+     · Control manual: «Separar» en la tira de páginas saca una página a su propia pieza (sin tema) y «Unir aquí» en
+       Mis ediciones mete otra edición en la abierta. */
+  const FECHA_NOMBRE=/^\d{1,2}\/\d{1,2}\/\d{4}$/;
+  function partesNombre(n){
+    const s=String(n||"").replace(/\s*\((?:copia|mejorad[oa]|de Inkscape)[^)]*\)\s*$/i,"");
+    const p=s.split(" · ").map(x=>x.trim()).filter(Boolean);
+    if(p.length&&FECHA_NOMBRE.test(p[p.length-1]))p.pop();
+    return p;
+  }
+  /* la fecha con que termina el nombre («29/11/2026»), o "" */
+  function fechaNombre(n){ const p=String(n||"").replace(/\s*\([^)]*\)\s*$/,"").split(" · ").map(x=>x.trim());
+    return FECHA_NOMBRE.test(p[p.length-1]||"")?p[p.length-1]:""; }
+  function temaDe(e){
+    if(!e)return "";
+    if(typeof e.tema==="string")return e.tema.trim();
+    const p=partesNombre(e.nombre); return p.length>=2?p.slice(0,2).join(" · "):"";
+  }
+  /* lo que el nombre dice además del tema: «alternativa W · paso de vencedores» */
+  function varianteDe(e,tema){
+    const p=partesNombre(e&&e.nombre), t=String(tema||"").split(" · ").filter(Boolean);
+    return (t.length&&p.slice(0,t.length).join(" · ")===t.join(" · ")?p.slice(t.length):p).join(" · ");
+  }
+  /* los nombres de las plantillas (de la marca y las mías), sin fecha: «El Dato · 1,000», «Tarjeta · Vino» */
+  function nombresDePlantilla(){ try{
+    return new Set([...(E.Tpl.brand||[]),...(E.Tpl.mine?E.Tpl.mine():[])].map(d=>partesNombre(d&&d.name).join(" · ")));
+  }catch(_){ return new Set(); } }
+  const _nacio=e=>{ const m=/(\d{10,})/.exec(String(e.id||"")); return m?+m[1]:Number.MAX_SAFE_INTEGER; };
+  /* la pieza que se queda: la que ya es la del tema (más páginas primero), si no la más antigua */
+  function ordenUnion(a,b,t){
+    const ya=e=>(typeof e.tema==="string"&&e.tema.trim()===t)?1:0;
+    return (ya(b)-ya(a))||(ya(a)&&ya(b)?(b.paginas.length-a.paginas.length):0)||(_nacio(a)-_nacio(b))||(a.id<b.id?-1:a.id>b.id?1:0);
+  }
+  /* mete las páginas de `org` en `dest` (los dos, objetos de la lista; cambia `dest`). Devuelve la 1.ª página nueva. */
+  function unirEn(dest,org){
+    idsDePagina(dest);
+    const ya=[]; dest.paginas.forEach((p,i)=>{ if(p&&p.origen===org.id)ya.push(i); });
+    const usados=new Set(_capasDe({paginas:dest.paginas.filter(p=>!(p&&p.origen===org.id))})),
+      suf=String(org.id).replace(/[^A-Za-z0-9]/g,"").slice(-6)||"u";
+    const vari=varianteDe(org,dest.tema), n=(org.paginas||[]).length;
+    const pags=(org.paginas||[]).map((p,i)=>{ const c=deep(p);
+      c.objects=(c.objects||[]).map(o=>{
+        if(!o||!o.id)return o;
+        if(!usados.has(o.id)){ usados.add(o.id); return o; }
+        let id=o.id+"-"+suf; while(usados.has(id))id+="u";      // el mismo id en dos páginas: una lápida borraría las dos
+        usados.add(id); return {...o,id};
+      });
+      c.origen=org.id; c.id="pg-"+org.id+"-"+i;
+      if(!c.nombre)c.nombre=(vari||fechaNombre(org.nombre)||"principal")+(n>1?" · "+(i+1)+"/"+n:"");
+      return c; });
+    let desde=dest.paginas.length;
+    if(ya.length===pags.length&&ya.every((v,k)=>!k||v===ya[k-1]+1)){ desde=ya[0]; dest.paginas.splice(desde,ya.length,...pags); }
+    else dest.paginas.push(...pags);
+    dest.unidas=[...new Set([...(dest.unidas||[]),org.id])];
+    if(org.favorito)dest.favorito=true;
+    return desde;
+  }
+  /* Aplica la regla a todo «Mis ediciones». Devuelve {id_unida:{id,pag}} (vacío si no había nada que unir). */
+  function agruparPorTema(){
+    if(actual)sincronizar();
+    const a=lista(), grupos=new Map();
+    if(actual){ const i=a.findIndex(e=>e.id===actual.id); if(i>=0)a[i]=deep(actual); }
+    a.forEach(e=>{ if(!e||e.archivado||!Array.isArray(e.paginas)||!e.paginas.length)return;
+      const t=temaDe(e); if(!t)return;
+      if(!grupos.has(t))grupos.set(t,[]); grupos.get(t).push(e); });
+    const movidas={}, t0=Date.now(), plantillas=nombresDePlantilla();
+    grupos.forEach((g,t)=>{
+      if(g.length<2)return;
+      if(plantillas.has(t)&&!g.some(e=>typeof e.tema==="string"||partesNombre(e.nombre).length>=3))return;
+      g.sort((x,y)=>ordenUnion(x,y,t));
+      const dest=g[0];
+      if(dest.tema!==t){                                   // la pieza del tema nace: sus páginas dicen su variante
+        const v=varianteDe(dest,t)||fechaNombre(dest.nombre), n=dest.paginas.length;
+        dest.paginas.forEach((p,i)=>{ if(p&&!p.nombre)p.nombre=(v||"principal")+(n>1?" · "+(i+1)+"/"+n:""); });
+        dest.tema=t; dest.nombre=t; }
+      g.slice(1).forEach(o=>{ movidas[o.id]={id:dest.id,pag:unirEn(dest,o)}; });
+      dest.mod=t0;
+    });
+    const unidas=Object.keys(movidas);
+    if(!unidas.length)return movidas;
+    unidas.forEach(id=>E.Store.borrarElemento(LSK,id));
+    guardarLista(a.filter(e=>!movidas[e.id]));
+    if(actual){                                            // la edición abierta sigue abierta, ya dentro de su pieza
+      const m=movidas[actual.id], dest=lista().find(e=>e.id===(m?m.id:actual.id));
+      if(dest){ const pag=m?m.pag:actual.pag; actual=deep(dest); actual.pag=Math.min(pag,actual.paginas.length-1);
+        if(m){ cargarPag(actual.paginas[actual.pag]); E.Store.set(CURK,actual.id); }
+        anotarBase(actual); pintarPaginas(); }
+    }
+    const piezas=new Set(unidas.map(id=>movidas[id].id)).size;
+    toast(unidas.length+" edicion"+(unidas.length>1?"es":"")+" del mismo tema "+(unidas.length>1?"pasaron":"pasó")+" a ser página"+(unidas.length>1?"s":"")+" de "+(piezas>1?piezas+" piezas":"su pieza"));
+    return movidas;
+  }
+  /* un id que ya no está porque se unió a otra pieza: {id, pag} de dónde quedó (o null) */
+  function resolver(id){
+    if(!id)return null; const a=lista();
+    if(a.some(e=>e.id===id))return {id,pag:null};
+    const d=a.find(e=>Array.isArray(e.unidas)&&e.unidas.includes(id)); if(!d)return null;
+    const pag=(d.paginas||[]).findIndex(p=>p&&p.origen===id);
+    return {id:d.id,pag:pag>=0?pag:null};
+  }
+  /* «Unir aquí»: mete la edición `id` en la abierta, como sus páginas (control manual de la regla) */
+  function unirAqui(id){
+    if(!actual||id===actual.id)return false; persistir();
+    const a=lista(), dest=a.find(e=>e.id===actual.id), org=a.find(e=>e.id===id); if(!dest||!org)return false;
+    if(typeof dest.tema!=="string"||!dest.tema){ const t=temaDe(dest)||partesNombre(dest.nombre).join(" · ")||dest.nombre;
+      const v=varianteDe(dest,t)||fechaNombre(dest.nombre), n=dest.paginas.length;
+      dest.paginas.forEach((p,i)=>{ if(p&&!p.nombre)p.nombre=(v||"principal")+(n>1?" · "+(i+1)+"/"+n:""); });
+      dest.tema=t; }
+    const pag=unirEn(dest,org); dest.mod=Date.now();
+    E.Store.borrarElemento(LSK,id); guardarLista(a.filter(e=>e.id!==id));
+    actual=deep(dest); actual.pag=pag; cargarPag(actual.paginas[pag]); anotarBase(actual);
+    E.History.snap("Unida a esta pieza: "+org.nombre); pintarPaginas(); programarMini();
+    toast("«"+org.nombre+"» es ahora la página "+(pag+1)+" de esta pieza"); return true;
+  }
+  /* «Separar»: la página abierta sale a una pieza propia, sin tema (la regla no la vuelve a unir) */
+  function separarPagina(){
+    if(!actual||actual.paginas.length<=1)return null; sincronizar();
+    const p=deep(actual.paginas[actual.pag]), nom=p.nombre||("página "+(actual.pag+1));
+    delete p.origen; delete p.nombre; p.id=pidNuevo();
+    const nueva_={id:"e"+Date.now()+"-"+Math.floor(Math.random()*1e4),
+      nombre:(actual.tema||actual.nombre)+" · "+nom+" · "+new Date().toLocaleDateString("es-PE"), tema:"",
+      fecha:Date.now(),mod:Date.now(),favorito:false,archivado:false,paginas:[p],pag:0};
+    borrarPagina();                                     // la quita de esta pieza (y guarda)
+    const a=lista(); a.unshift(nueva_); guardarLista(a);
+    toast("La página «"+nom+"» es ahora una pieza aparte"); return nueva_;
+  }
+  function nombrarPagina(i,nombre){ if(!actual||!actual.paginas[i])return; sincronizar();
+    actual.paginas[i]={...actual.paginas[i],nombre:String(nombre||"").trim(),mod:Date.now()}; actual.mod=Date.now(); persistir(); }
+  /* lo que llega del servidor (un guion que cargó piezas, otra pestaña) también cumple la regla */
+  let _tg=0;
+  window.addEventListener("almacen:fusion",ev=>{ if(!ev.detail||ev.detail.clave!==LSK)return;
+    clearTimeout(_tg); _tg=setTimeout(()=>{ try{ agruparPorTema(); }catch(err){ console.warn("editor: unir por tema",err); } },1500); });
+
   /* ---- PÁGINAS / variantes ---- */
   function nuevaPagina(copia){ if(!actual)nueva(); sincronizar();
     const p= copia ? deep(actual.paginas[actual.pag])
       : {doc:deep(E.State.st.doc),objects:[],pal:E.State.st.pal,palVar:E.State.st.palVar,palRoles:E.State.st.palRoles};
+    delete p.origen; p.id=pidNuevo(); if(copia&&p.nombre)p.nombre+=" · variante"; else if(!copia)delete p.nombre;
     actual.paginas.splice(actual.pag+1,0,p); actual.pag++;
     cargarPag(actual.paginas[actual.pag],copia); E.History.snap(copia?"Página duplicada (variante)":"Nueva página"); persistir();
     toast(copia?"Variante creada (página "+(actual.pag+1)+")":"Nueva página "+(actual.pag+1)); }
@@ -4815,6 +5176,7 @@ E.Ediciones=(()=>{
   }
   return {lista,nueva,abrir,duplicar,renombrar,favorito,archivar,borrar,
     nuevaPagina,irPagina,borrarPagina,moverPagina,persistir,autosave,pintarPaginas,sincronizar,
+    temaDe,agruparPorTema,resolver,unirAqui,separarPagina,nombrarPagina,
     anotarBase,reglaFusion,apuntarCapasBorradas,
     get base(){return base;},
     get actual(){return actual;}, set actual(v){actual=v;}, snapPag};
@@ -4871,10 +5233,13 @@ E.Vivo=(()=>{
     const act=E.Ediciones.actual;
     if(!ed||!act||act.id!==ed.id)return false;
     const st=E.State.st;
-    const i=Math.min(act.pag||0,((ed.paginas||[]).length||1)-1);
+    /* la página abierta se busca por su id (otra persona pudo agregar, separar o reordenar páginas); sin id, por posición */
+    const pid=act.paginas[act.pag]&&act.paginas[act.pag].id;
+    let i=pid?(ed.paginas||[]).findIndex(p=>p&&p.id===pid):-1;
+    if(i<0)i=Math.min(act.pag||0,((ed.paginas||[]).length||1)-1);
     const rem=(ed.paginas||[])[i];
     if(!rem||!Array.isArray(rem.objects))return false;
-    act.paginas=deep(ed.paginas); act.nombre=ed.nombre||act.nombre; act.mod=ed.mod;
+    act.paginas=deep(ed.paginas); act.pag=i; act.nombre=ed.nombre||act.nombre; act.mod=ed.mod;
     const sel=new Set(st.sel);
     const editando=document.querySelector("#objlayer [contenteditable=true]");
     const enEdicion=editando&&editando.closest(".obj")?editando.closest(".obj").dataset.id:null;
@@ -4977,6 +5342,10 @@ E.Vivo=(()=>{
     if(encendido||!E.Store.servidorActivo())return false;
     encendido=true;
     window.addEventListener("almacen:fusion",e=>{ if(!e.detail||e.detail.clave===CLAVE)alFusionar(); });
+    /* un guardado mío que entró sin cambios: su marca es mía, y el aviso del servidor no hace que me lo traiga.
+       Sin esto, cada guardado propio acababa en una descarga de la misma edición (2 MB con sus fotos). */
+    window.addEventListener("almacen:guardado",e=>{ const d=e.detail; if(!d||d.clave!==CLAVE)return;
+      for(const id in d.marcas)propia(id,d.marcas[id]); });
     if(!abrirSSE())sondear();
     vigia=setInterval(()=>{
       const mudo=Date.now()-ultimaSenal>(visto?LATIDO_MAX:PRIMERA_MAX);
@@ -5332,7 +5701,7 @@ E.Export=(()=>{
           const cv=lista[k]?await E.Avz.renderPagina(lista[k],{scale:esc}):await renderCanvas({scale:esc,transparent:false});
           const imgs=(lista[k]?lista[k].objects:E.State.st.objects).filter(o=>o.type==="image");
           const origenes=[...new Set(imgs.flatMap(o=>[o.origen,o.mejora&&o.mejora.original]).filter(u=>u&&!String(u).startsWith("data:")))];
-          const fotos=[...new Set(imgs.map(o=>((o.name||"").match(/^Fototeca \/.*\(n\.º (\d+)\)/)||[])[1]).filter(Boolean).map(Number))];
+          const fotos=[...new Set(imgs.map(o=>((o.name||"").match(/^(?:Fototeca|Mediateca) \/.*\(n\.º (\d+)\)/)||[])[1]).filter(Boolean).map(Number))];
           const titulo=((ed&&ed.nombre)||("Pieza · "+new Date().toLocaleDateString("es-PE")))+(lista.length>1?` · pág. ${k+1}`:"");
           const r=await fetch("api/fototeca-pieza",{method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({titulo,dataURL:cv.toDataURL(mime,$("#x-q").value/100),origenes,fotos})});
@@ -7115,6 +7484,8 @@ window.addEventListener("focus",()=>{ if(E.Banco.activo())E.Banco.cargar().then(
   if(new URLSearchParams(location.search).get("prueba")==="svg-editable"){ await E.SvgEditable.prueba(); return; }
   await cargarTextosPerfil();   // {{titular}}, {{region}}… de las plantillas, del perfil (antes de abrir ninguna)
   await E.Store.boot();
+  /* un tema, una pieza: se aplica antes de abrir nada, así lo que se abre ya es la pieza entera */
+  try{ E.Ediciones.agruparPorTema(); }catch(err){ console.warn("editor: unir por tema",err); }
   Fuentes.iniciar();
   /* Vaciar lo pendiente al SALIR (cerrar pestaña, refrescar o cambiar de app):
      captura el estado vivo del lienzo y lo envía de una vez. Sin esto, el
@@ -7128,8 +7499,9 @@ window.addEventListener("focus",()=>{ if(E.Banco.activo())E.Banco.cargar().then(
   /* deep-link: #tpl=N (&pal=Nombre) — útil para pruebas y accesos directos */
   const h=location.hash||"", m=h.match(/tpl=(\d+)/), pm=h.match(/pal=([^&]+)/), me=h.match(/edicion=([^&]+)/);
   const _edicionPedida=me&&decodeURIComponent(me[1]);   // #edicion=<id>: la abre «Recientes» de Prensa
-  if(_edicionPedida&&E.Ediciones.lista().some(e=>e.id===_edicionPedida)){
-    E.Ediciones.abrir(_edicionPedida);
+  const _pedida=_edicionPedida&&E.Ediciones.resolver(_edicionPedida);   // una unida abre su pieza, en su página
+  if(_pedida){
+    E.Ediciones.abrir(_pedida.id,_pedida.pag);
   } else if(m){
     E.Tpl.loadBrand(clamp(+m[1],0,E.Tpl.brand.length-1));
     if(pm&&PALETAS[decodeURIComponent(pm[1])])E.Pal.apply(decodeURIComponent(pm[1]),true);
@@ -7142,12 +7514,12 @@ window.addEventListener("focus",()=>{ if(E.Banco.activo())E.Banco.cargar().then(
        reciente de «Mis ediciones»; solo sin ninguna, predeterminada o 1.ª plantilla como edición nueva.
        Antes, sin la edición actual, se creaba otra «Fiscalización en territorio» en cada apertura: el
        almacén es de todo el equipo y llegó a tener 9 copias iguales (2026-11-21). */
-    const _curId=E.Store.get("identidad_editor_edicion_actual_v1");
+    const _cur=E.Ediciones.resolver(E.Store.get("identidad_editor_edicion_actual_v1")), _curId=_cur&&_cur.id;
     const _ed=_curId && E.Ediciones.lista().find(e=>e.id===_curId);
     const _marcaEd=e=>Math.max(+e.mod||0,+e.fecha||0);
     const _ultima=_ed?null:E.Ediciones.lista().filter(e=>!e.archivado).sort((a,b)=>_marcaEd(b)-_marcaEd(a))[0];
     if(_ed){
-      E.Ediciones.abrir(_curId);
+      E.Ediciones.abrir(_curId,_cur.pag);
       setTimeout(()=>toast("Continuaste: "+_ed.nombre+". Para cambiar, pestaña «Mis ediciones»"),450);
     } else if(_ultima){
       E.Ediciones.abrir(_ultima.id);
