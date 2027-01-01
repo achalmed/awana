@@ -28,7 +28,7 @@ def _cliente():
 
 def test_sus_paginas_y_nada_mas(entorno):
     c = _cliente()
-    for pagina in ("editor.html", "editor-avanzado.js", "editor-avanzado.css", "empaquetar.js", "qr.js", "imgbank.js"):
+    for pagina in ("editor.html", "editor-avanzado.js", "editor-avanzado.css", "editor-acciones.js", "empaquetar.js", "qr.js", "imgbank.js"):
         assert c.get(f"{BASE}/{pagina}").status_code == 200, pagina
     assert c.get(f"{BASE}/").headers["content-type"].startswith("text/html")
     assert c.get(f"{BASE}/servidor/servidor.py").status_code == 404

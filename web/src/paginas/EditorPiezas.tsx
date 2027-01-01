@@ -52,7 +52,10 @@ export default function EditorPiezas(props: PropsEditorPiezas) {
     }
   }, [intento, pieza])
 
-  const src = '/api/piezas/editor/editor.html' + (edicion ? '#edicion=' + encodeURIComponent(edicion) : '')
+  // «Nueva pieza» de Prensa (`?nueva=1`, 2026-12-16): el editor se abre de nuevo, en su Inicio (crear por tamaño o
+  // plantilla), aunque ya estuviera abierto en otra pieza.
+  const nueva = consulta.get('nueva') === '1'
+  const src = '/api/piezas/editor/editor.html' + (edicion ? '#edicion=' + encodeURIComponent(edicion) : nueva ? '#nueva=1' : '')
 
   const quitarPieza = () => {
     if (props.alCerrarPieza) return props.alCerrarPieza()

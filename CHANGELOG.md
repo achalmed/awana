@@ -6,6 +6,323 @@ estado: activo
 
 ## [Unreleased]
 
+### 2026-12-21 · El almacén de las piezas pesa la mitad: cada foto, una sola vez
+
+- Repartidas las piezas en un archivo cada una (más abajo), guardar ya costaba milisegundos, pero el peso seguía ahí:
+  de los **87,8 MB del almacén, 86,8 (el 98,8 %) eran las fotos** que cada pieza lleva dentro. Y muchas eran la misma
+  foto repetida: 126 distintas en 220 apariciones, 94 de ellas copias. La pieza más pesada ocupaba 28,7 MB, con 73
+  fotos de las que solo 40 eran distintas.
+- Había además una segunda copia de cada foto: el historial de versiones ya guardaba las suyas aparte, y sus 45 fotos
+  (21,7 MB) estaban **todas** también dentro de alguna pieza. Cada foto del despacho estaba en disco dos veces como
+  mínimo.
+- Desde hoy cada foto vive **una sola vez**, en un depósito que comparten las piezas y el historial, y la pieza solo
+  anota cuál le toca. Sobre una copia del almacén real: **109,8 MB → 52,5 MB, 57,3 MB menos (el 52 %)**. Con el disco
+  al 85 % eso importa por sí solo.
+- **Y todo va más rápido, nada más lento.** El archivo de la pieza más pesada pasa de 28,7 MB a 177 kB; abrirla, de
+  76 a 10 ms; la lista entera, de 1,5 s a 0,2 s. Guardar esa pieza, de 140 a 41 ms.
+- **No cambia nada de lo que se ve.** El editor no se tocó: manda y recibe las fotos igual que siempre, y el cambio es
+  solo cómo el servidor las acomoda en el disco. Se comprobó sobre los datos de verdad que las 91 piezas vuelven
+  idénticas foto por foto, que guardar toca solo su pieza, que dos pestañas sobre la pieza de 18 páginas y 300 capas se
+  siguen fusionando sin perder ninguna de sus 73 fotos, y que las seis piezas con historial siguen encontrando las
+  suyas. La vuelta atrás se probó entera: deja el almacén exactamente como estaba.
+- Lo que no arregla: abrir el editor sigue bajando las fotos igual que antes, porque viajan como hasta ahora. Eso es
+  otro cambio, y toca el editor.
+- **Hecho de verdad el 2026-12-22**, sobre el almacén del despacho y con respaldo en el SSD por si acaso: las 91 piezas
+  bajaron de **87,9 MB a 1,3 MB** y el almacén entero de **105 MB a 54 MB**. Se comprobó después, una por una, que las 91
+  vuelven idénticas con todas sus fotos, que las seis con historial encuentran las suyas y que la pieza más pesada se
+  entrega completa, con sus 73 fotos, en un tercio de segundo. No hubo que reiniciar nada y nadie tuvo que esperar.
+
+### 2026-12-21 · La pieza abierta ya no se duplica al crear otra
+
+- Crear una pieza con otra abierta podía reguardar la abierta con sus capas DUPLICADAS: las originales con sus ids y
+  una copia de cada una con ids nuevos. Se vio en una pieza de 11 capas, que quedó con 22.
+- La causa: `nueva()` no anotaba la base de capas, la foto de lo que la pestaña conocía al abrir, cosa que sí hacen
+  `abrir()` y las otras cuatro funciones que cambian la pieza actual. Sin esa base `reglaFusion()` deja de mandarla,
+  y entonces `E.Vivo.aplicar` da por nueva TODA capa local y la añade a las que llegan, en vez de descartarla.
+- Corregido con una línea, probada antes en una copia del editor servida aparte: ahora la base también viaja tras
+  crear una pieza, y la que estaba abierta conserva sus capas y sus ids. El camino del selector de formatos, que es
+  por donde apareció, quedó comprobado de punta a punta.
+
+### 2026-12-21 · Compartir una pieza en una red
+
+- «Exportar» tiene «Compartir»: abre la hoja de redes de Ruray y la pieza (todas sus páginas) queda en la Mediateca con la
+  etiqueta de la elegida. «Guardar en la Mediateca» ya no pone etiquetas por su cuenta.
+
+### 2026-12-21 · Guardar una pieza deja de costar el almacén entero
+
+- Cada vez que el editor guardaba, el servidor reescribía de punta a punta el archivo donde viven TODAS las piezas. El
+  2026-11-30 se midió: 64,3 MB, 110 piezas, y el 98,7 % de ese peso eran las fotos que cada pieza lleva dentro. La
+  pieza mediana pesa 8 kB, así que acomodar un texto costaba escribir 64 MB y esperar entre 3 y 23 s. Pasaba seis
+  veces por minuto.
+- Desde hoy cada pieza vive en su propio archivo, con un índice aparte. Guardar una escribe esa pieza y el índice:
+  sobre el almacén de hoy (87,8 MB en 91 piezas) se midió **16 ms donde antes eran 18,8 s**, y se comprobó que las
+  otras 90 piezas quedan intactas byte a byte.
+- **No cambia nada de lo que se ve ni de cómo se trabaja.** Dos pestañas sobre la misma pieza se siguen fusionando por
+  capas igual que antes: se probó sobre una pieza de 18 páginas y 16 capas, y lo que agrega una no se pierde cuando
+  guarda la otra. El editor no se tocó.
+- El archivo de antes se queda donde estaba, por si hubiera que volver.
+
+### 2026-12-19 · Una sola casa arriba en el celular
+
+- La barra de arriba del estudio en el celular ya no trae su propio «Inicio» (Edison: «hay cierta confusión»): justo
+  encima está la casa de Qillqa. Crear o abrir otra pieza pasa a la primera fila de «⋯».
+
+### 2026-12-19 · El estudio abre en segundos: las piezas quedan en el equipo
+
+- Antes de dibujar nada, el editor bajaba entera la lista de piezas del equipo (84 MB: 91 piezas, tres de 14 a 27 MB
+  por las fotos que llevan dentro). En el celular eran más de cinco minutos con el lienzo en negro y sin aviso.
+- Ahora cada equipo guarda una copia de las piezas (IndexedDB) y al abrir pide al servidor solo el índice (unos kB) y
+  las piezas que cambiaron desde la última vez; con eso arma la misma lista que mandaría el servidor, en su orden. La
+  copia nunca gana al servidor: lo que no casa con su índice se trae.
+- Mientras llegan, un aviso dice qué se está trayendo y cuánto va («Trayendo las piezas que cambiaron · 2 de 3»).
+- La primera vez en cada equipo se traen todas, una vez. Hasta que se reinicie la API con ruray al día, el servidor
+  manda la lista entera como antes y el editor aprovecha para llenar la copia.
+
+### 2026-12-19 · Quitar el fondo con IA
+
+- **Quitar el fondo** usa ahora el modelo de IA del servidor (ISNet, por la ruta `api/quitar-fondo` de Ruray): recorta
+  bien fotos con fondo cargado, el pelo y los objetos que la persona sostiene, en unos 3 a 5 s. El pincel sigue
+  corrigiendo: un trazo se lleva hasta su borde lo que toca y, lejos de lo pintado, el recorte del modelo no cambia.
+  Retocar es inmediato (la máscara queda en memoria y en la caché del servidor). Sin servidor o sin el modelo, recorta
+  en el equipo como antes; una nota del diálogo dice cuál de los dos recortó.
+
+### 2026-12-18 · El estudio en el celular y la tableta, a la manera de Canva
+
+Hecho mirando la app de Canva pantalla por pantalla en un celular Android:
+
+- **Celular** (hasta 760 px): barra de arriba con Inicio, deshacer, rehacer, el nombre de la pieza (abre Archivo) y
+  Descargar; la página de borde a borde, con la píldora «Página 1 de n» encima de la barra. Abajo, una tira de
+  herramientas que cambia con lo elegido: sin nada, los paneles (Plantillas, Elementos, Texto, Fotos, Marca…); con un
+  texto, Editar, Fuente, Tamaño, Color, Formato y Efectos; con una foto, Reemplazar, Recortar, Ajustes, Revelar y Quitar fondo; con
+  una forma, Color y Borde; y siempre Animar, Voltear, Transparencia, Posición, Capas y Todo. «Listo» suelta la
+  selección.
+- **Hojas que suben desde abajo** para cada herramienta, con asa para agrandarlas, achicarlas o cerrarlas; el lienzo se
+  encoge encima para que se vea el cambio. Fuente (cada nombre escrito en su letra), tamaño, interlineado y espaciado
+  con deslizadores, colores de la pieza, de la marca y recientes, transparencia, grosor, voltear y posición. Efectos
+  muestra solo sombra, contorno, relieve, filo y los efectos rápidos. Archivo, Páginas, el menú «…» y los diálogos
+  también salen desde abajo, y el Inicio ocupa la pantalla entera.
+- **Gestos**: un dedo en el vacío mueve la página, dos dedos acercan y mueven, dos toques encuadran la página entera.
+  Los tiradores de la selección son más grandes para el dedo.
+- **Tableta** (pantalla táctil de 761 a 1366 px): los paneles flotan sobre el lienzo y entran de lado (el riel abre el
+  izquierdo; «Diseño», el derecho); la cabecera guarda solo lo que se toca, para que Guardar y Exportar quepan.
+- En la PC no cambia nada. `?vista=celular`, `?vista=tableta` o `?vista=pc` fuerzan una u otra disposición.
+
+### 2026-12-18 · Quitar el fondo de una foto e imprenta en CMYK
+
+Séptima tanda frente a Canva (de siete):
+
+- **Quitar el fondo** (barra de arriba con la foto elegida, panel Imagen, buscador o clic derecho): se calcula en el
+  equipo, sin servicios externos, en uno o dos segundos. Si algo sobra o falta, se pinta encima con «Conservar» o
+  «Quitar» y el recorte se rehace; hay pincel de tamaño variable, borde suavizable, «Ver la foto original» y Ctrl+Z
+  para el último trazo. «Retocar el fondo» reabre con lo pintado y «Restaurar el fondo» devuelve la foto tal cual.
+  La foto recortada sale igual en el PNG, el PDF y el SVG editable.
+- **Imprenta en CMYK** desde el navegador: PDF listo para la imprenta (zona de corte y de sangrado marcadas,
+  condición FOGRA39 o FOGRA47) o TIFF CMYK de 300 ppp, para papel couché o mate, con el mismo perfil de
+  `preprensa.py`. Al lado, «así sale en papel» y cuánto de la pieza cambia de color en tinta.
+- **Texto negro en una sola tinta**: el texto negro o gris (también el negro cálido de la marca) se imprime solo con
+  K, nítido aunque las planchas no calcen. Las marcas de corte salen en las cuatro tintas.
+- Corregido: con un elemento elegido, la exportación a imprenta tomaba el ancho del elemento (por ejemplo 800) como
+  milímetros; ahora usa siempre el de la ventana.
+
+### 2026-12-18 · Animaciones, transiciones y exportación a MP4 y GIF
+
+Sexta tanda frente a Canva (de siete):
+
+- **Animar** (barra de arriba, riel, buscador o Ctrl+Alt+P para reproducir): la página entera entra con una de once
+  animaciones (aparecer, subir, desplazar, saltar, barrido, respirar, caer, girar, rebotar, enfocar, escribir), con
+  dirección, velocidad y duración; cada elemento entra en su orden de lectura, uno tras otro, y lo que cubre la página
+  queda quieto. Cada muestra del mosaico se mueve al pasar el ratón.
+- **Por elemento**: con algo elegido, el panel pasa solo a «Elemento», con su animación al entrar y al salir y un
+  efecto mientras se ve (latir, flotar, oscilar). «Escribir» va letra a letra sin mover los renglones.
+- **Transiciones entre páginas** (disolver, deslizar, empujar, barrido, círculo) y «Lo mismo en todas las páginas».
+  La tira de páginas muestra la duración de cada una y tiene su botón para reproducir.
+- **Vista previa en el lienzo** al elegir, y un **reproductor** a pantalla completa con pausa, barra para buscar y
+  teclado (Espacio, flechas, Esc). En el teléfono el cajón se cierra para que se vea.
+- **Exportar a MP4 y GIF**: el MP4 sale en el equipo con H.264 (1080 × 1920 en unos 9 s para 10 s de pieza, con los
+  colores de la marca exactos); el GIF, a 720 px y 15 cuadros por segundo, solo guarda lo que cambia entre cuadros.
+  Sin WebCodecs se graba en tiempo real. El último cuadro de cada página es idéntico a su PNG.
+
+### 2026-12-18 · Comentarios sobre la pieza e historial de versiones
+
+Quinta tanda frente a Canva (de siete):
+
+- **Comentarios**, como en Canva: con algo elegido, «Comentar» en la barra flotante, la barra de arriba o el menú del
+  clic derecho (Ctrl+Alt+M); sin nada, «Comentar aquí» deja el comentario en el punto del clic. Cada hilo es un pin
+  con las iniciales de quien lo abrió, pegado a su elemento (lo sigue al moverlo y con el zoom). En la tarjeta se
+  responde (Ctrl+Intro), se resuelve y se reabre, y cada quien borra lo suyo; el nombre se pide una vez. El panel
+  «Comentarios» del riel los reúne por página, abiertos o resueltos, con su número en la insignia. Los de otra
+  pantalla llegan solos. No entran en lo exportado.
+- **Historial de versiones**: la pieza se guarda sola al abrirla, cada diez minutos con cambios y al dejar la pestaña;
+  una igual a la anterior no se repite. «Guardar una versión con nombre» la marca para que no se retire. La ventana
+  del historial muestra cada versión por día, con su vista previa y sus páginas; se le pone o cambia el nombre, se
+  abre como copia (otra pieza, la original intacta) o se restaura (antes se guarda «Antes de restaurar», así que
+  restaurar también se deshace). Se abre desde la pestaña Historial, el buscador o «Más».
+- Las versiones necesitan las rutas nuevas de Ruray: hasta el reinicio de la API la ventana lo dice y los
+  comentarios ya funcionan.
+
+### 2026-12-18 · Gráficos de línea y de área, varias series y tablas que se editan celda por celda
+
+Cuarta tanda frente a Canva (de siete):
+
+- **Gráficos de línea y de área** (Elementos › Datos, o el tipo en el diálogo): guías con una escala redonda a la
+  izquierda, un punto por dato y, con una sola serie, su valor encima; el área es translúcida bajo su línea. La línea
+  es un trazo recto (el de la tanda 3), así que lienzo, PNG y SVG la dibujan igual.
+- **Varias series** en columnas (agrupadas), línea y área, con su leyenda: en «Datos», una columna por serie y sus
+  nombres en la primera fila; se puede pegar de una hoja de cálculo. Barras, circular y anillo usan la primera.
+- **La barra de arriba con un gráfico elegido**: cambiar el tipo (columnas, barras, línea, área, circular, anillo) sin
+  perder los datos, mostrar u ocultar los valores y abrir los datos.
+- **Tablas celda por celda**, como en Canva: doble clic en una celda (o Intro con la tabla elegida) y se escribe en
+  ella, con su letra y su fondo. Tab y Mayús+Tab pasan de celda (al final, una fila nueva), Intro baja, las flechas
+  se mueven entre celdas, un clic en otra celda la abre y un clic fuera, Esc o «Listo» terminan. Pegar un bloque de
+  una hoja de cálculo llena las celdas desde la actual y agranda la tabla. Una barra sobre la tabla añade o quita la
+  fila o la columna de la celda; la barra de arriba añade filas y columnas, y alterna encabezado y filas alternas.
+  Todo lo escrito mientras está abierta es un solo paso del historial.
+- Comprobado: las formas de los gráficos nuevos dan cero diferencias grandes entre el PNG y el SVG. Los números de la
+  escala van en Inter 600, el peso que el gráfico ya cargaba.
+
+### 2026-12-18 · Barra superior según lo seleccionado y dibujo a mano alzada
+
+Tercera tanda frente a Canva (de siete):
+
+- **Barra superior según lo seleccionado**, fija sobre las reglas como la de Canva. Con un texto: fuente, tamaño (−, el
+  número, +), color, negrita, cursiva, subrayado, alineación, lista y mayúsculas, y «Efectos» lleva a la sombra y el
+  contorno del panel Diseño. Con el texto abierto, negrita, cursiva, subrayado y color van solo a lo marcado, y la
+  fuente, el tamaño y la alineación cambian el cuadro sin cerrar el texto ni perder lo marcado. Con una forma: relleno,
+  borde y grosor; con un ícono, su color; con una foto, recortar y reemplazar; con varios, agrupar o desagrupar; con
+  algo bloqueado, desbloquear. Siempre que procede: voltear, transparencia y posición (orden y alinear a la página).
+  Sin nada elegido, el fondo de la página y todas las páginas. Cada cambio es un paso del historial.
+- **Dibujo a mano alzada** (panel Dibujo del riel, o Ctrl+K «dibujar»): bolígrafo, marcador, resaltador (translúcido,
+  en multiplicar) y borrador, con los colores de la paleta de la pieza, otro color y el grosor. Se dibuja con el ratón,
+  el lápiz o el dedo; Espacio sigue desplazando el lienzo. Cada trazo es un elemento (forma `trazo`): se selecciona, se
+  mueve, se recolorea, se voltea o se borra como cualquier otro, y el borrador quita los trazos que toca, enteros. El
+  trazo se suaviza con curvas y el grosor no se deforma al estirar la caja. Lienzo, PNG y SVG editable pintan la misma
+  curva: comparados píxel a píxel no hay ninguna diferencia mayor que el suavizado del borde (20 píxeles de 518 400,
+  todos con menos de 64 niveles de diferencia), también volteado y girado.
+
+### 2026-12-18 · Voltear, listas, arrastrar del panel al lienzo y todas las páginas en cuadrícula
+
+Segunda tanda frente a Canva (de siete):
+
+- **Voltear** en horizontal y en vertical (Mayús+H, Mayús+V, clic derecho o el panel Diseño): una foto, forma o
+  ícono se espeja sobre su centro; varios elementos se espejan en conjunto. Un texto suelto no se voltea (se leería
+  al revés). Lienzo, PNG y SVG editable dan lo mismo: comparados píxel a píxel, cero diferencias.
+- **Listas** con viñetas o numeradas (Ctrl+Mayús+8, Ctrl+Mayús+7, la barra de formato al escribir o el clic
+  derecho). Conservan la negrita y el color de cada tramo. Al escribir, Intro abre el siguiente elemento con su marca y
+  renumera; Intro en un elemento vacío termina la lista.
+- **Arrastrar del panel al lienzo**: formas, íconos, textos y elementos caen donde se sueltan; un clic los sigue
+  poniendo en el centro. Deshacer los quita de una vez.
+- **Todas las páginas en cuadrícula** (botón junto a la tira de páginas, clic derecho o Ctrl+K): abrir una,
+  arrastrarla para reordenar, nombrarla, duplicarla, eliminarla o añadir otra.
+- Corregido: seleccionar un texto con una parte en negrita o en otro color rompía el panel de propiedades (los
+  controles de «Titular con cuerpo» no existen en esos textos y se intentaban enganchar igual).
+
+### 2026-12-18 · Clic derecho, barra sobre la selección, buscador de órdenes y reemplazar en todas las páginas
+
+Edison: «quiero que nuestro estudio de Qillqa tenga las capacidades [...] a nivel de Canva, incluso superarlo». Al
+recorrer Canva con el estudio al lado, lo que más faltaba no era una herramienta sino la manera de trabajar sobre lo
+seleccionado: casi todo estaba en el panel de la derecha y había que ir a buscarlo. Ahora, como en Canva:
+
+- **Clic derecho** sobre el lienzo (o Mayús+F10): copiar, cortar, pegar, duplicar, eliminar, copiar y pegar estilo,
+  el orden de las capas, alinear a la página (izquierda, centro, derecha, arriba, medio, abajo), llenar la página,
+  agrupar, bloquear, ocultar y, en una foto, recortar, reemplazar y revelar en Medios. Cada línea muestra su atajo.
+  Con algo elegido salen solo sus acciones; sin nada, las de la página.
+- **Barra flotante** sobre lo seleccionado: duplicar, bloquear, eliminar y «Más». Se aparta mientras se arrastra o
+  se gira, y en el celular sus botones son de 44 px.
+- **Buscador de órdenes** (Ctrl+K o «/»): cualquier acción, panel, plantilla o pieza por su nombre, sin importar
+  las tildes. Lo que todavía no procede también aparece, apagado y con el motivo («Primero selecciona un elemento»).
+- **Buscar y reemplazar** (Ctrl+F): en todas las páginas de la pieza a la vez, con mayúsculas exactas y palabra
+  completa. Lo reemplazado conserva el formato del tramo (un HOSPITAL amarillo queda amarillo) y cada página entra
+  a su historial; lo bloqueado no se toca.
+
+Todo sale de un solo registro (`E.Acciones`, `paginas/editor-acciones.js`): una acción nueva es una entrada y
+aparece sola en el menú y en el buscador. No toca el pintado, así que lienzo, PNG y SVG editable siguen siendo uno.
+Medido con 24 capas: repintar el lienzo sigue en unos 2,5 ms y el recuadro de selección en 0,13 ms.
+
+### 2026-12-18 · Mirar una pieza no la sube en Recientes ni la abre sola en otra pantalla
+
+Edison, en Recientes de Prensa: «esa pieza siempre se ve adelante y además siempre se abre sola, a veces otra».
+«Fiscalización en territorio» encabezaba Recientes sin que nadie la tocara, y el estudio la abría solo. Había dos causas:
+
+- Al ocultar o cerrar la pestaña, el editor guardaba la pieza abierta aunque no hubiera cambiado nada, y guardar le
+  pone la fecha de ahora. Bastaba cambiar de pestaña para que subiera a lo primero. Ahora al salir solo se guarda lo
+  que de verdad quedó pendiente (o un texto a medio escribir).
+- La pieza en que se trabajaba se anotaba en el almacén del equipo, así que todas las pantallas abrían la última que
+  tocó cualquiera. Ahora es de cada navegador.
+
+### 2026-12-16 · Marcos con busto, y los marcos de antes recuperan sus piezas
+
+Edison, al rediseñar el marco de las fotos de actividades: «esos marcos ya quedan como alternativas [...] para yo
+elegir cuando yo quiera». En «Marcos de foto/video» hay un grupo nuevo, «Con busto», con los tres estilos aprobados
+(los mismos de `identidad-visual/plantillas/marco_foto_video/estilos_busto.py`), como capas editables:
+
+- **Ejecutivo**: una banda blanca con filete vino, el busto a la izquierda y el lema en negro.
+- **Veladura vino**: sin banda; un velo vino sube sobre la foto y el busto va a la derecha.
+- **Diagonal vino**: un bloque vino en diagonal con filete blanco, el busto a la izquierda y el lema en blanco.
+- **Veladura vino · blanco** y **Diagonal vino · blanco**: las mismas, con el nombre todo en blanco (Edison: «de letras
+  puro blanco también»).
+- Y también **· rosa** (rosa vino claro, puka 200) y **· arena** (neutral 200): Veladura y Diagonal quedan en cuatro
+  versiones del nombre de pila, amarillo, rosa, arena y blanco (Edison: «tomo esas alternativas para tener una
+  colección de marcos»).
+
+Los tres comparten la firma: el nombre de pila y el apellido en dos colores (Anton) y el cargo espaciado (Inter).
+El vino y el q'illu son fijos, no siguen la paleta. El busto y el lema se toman de la Marca de la Mediateca: el
+retrato que dice «busto» y el logo «sello consigna».
+
+Al probarlo apareció que, desde que el banco es la Mediateca, todos los marcos pedían sus piezas por rutas del banco
+de antes (`banco/_recursos/…`, `logo/isotipo/…`), que daban 404. El 404 entraba a la pieza como imagen rota, así que
+el lema, el logo del Congreso, el obelisco y el busto no aparecían. Ahora `aData` acepta solo imágenes, y si la ruta
+no trae una, busca en la Marca el activo cuyo título termina con el nombre del archivo. Verificado en producción con
+los ocho tipos de pieza: los nueve activos resuelven.
+
+### 2026-12-16 · Abrir una pieza no la sella ni la vuelve a guardar
+
+Medido en producción al probar el deshacer: abrir el flyer del magisterio marcó sus 31 capas con la hora de ese
+momento y lo volvió a guardar sin que nadie lo tocara. El primer paso del historial (pila vacía, o el anterior de
+otra pieza o página) marcaba todo, y abrir autoguardaba; una pestaña que abría la pieza mientras otra tenía un cambio
+en camino lo pisaba con su copia vieja. Ahora solo se marca lo que cambió en la misma página desde el paso anterior,
+lo que llega de otra pestaña conserva la marca de quien lo hizo, y abrir no guarda «Mis ediciones» (sí la pieza
+abierta, que es otro archivo). Consecuencia: abrir ya no sube la pieza en «Recientes»; la sube editarla. Prueba:
+`tests/test_ediciones_abrir.py`.
+
+### 2026-12-16 · Lo deshecho se queda deshecho
+
+Edison, en el flyer del magisterio: cambió la consigna por su versión en blanco y negro, Ctrl+Z, y «al rato regresa la
+edición»; pasaba con letras, colores y movimientos. Medido en un ensayo con el servidor del estudio: deshacer reponía
+la capa con la marca `mod` de antes y no guardaba; el siguiente guardado (de cualquier otro cambio) llegaba al
+servidor, que en la fusión por capa se queda con la marca más reciente, la de lo deshecho, y la «fusión del guardado»
+lo pintaba de vuelta. Ahora deshacer y rehacer marcan con la hora de ahora la capa que cambia (la foto se compara
+entera, no solo su largo), dejan lápida a la que desaparece y guardan; dos Ctrl+Z seguidos conservan la marca del
+primero. Además, deshacer ya no cruza a otra pieza ni a otra página (antes volcaba sus capas en la abierta). Prueba:
+`tests/test_ediciones_deshacer.py` (texto, color, mover, foto, añadir, eliminar, pestaña vieja).
+
+### 2026-12-16 · En una pieza unida, lo más reciente primero
+
+Edison: «cuando están agrupadas o cuando agrupe manualmente, primero debe estar el más reciente». Las páginas de una
+pieza van de la edición que se trabajó al último a la más antigua, al unir solo por tema y con «Unir aquí». Cada página
+guarda al unirse esa fecha (`reciente`), que no cambia al editar. El id no sirve: un guion crea una tanda en el mismo
+milisegundo. Quien mueve una página a mano manda: la pieza queda en `orden: "manual"` y lo que se le une después entra
+primero. Una pieza cargada por guion no se reordena hasta que el servidor guardó los ids de sus páginas; con una sin id,
+Ruray las emparejaba por posición y mezclaba capas. Las piezas unidas antes de hoy reciben su fecha con
+`fijarReciente`, desde el respaldo de antes de unir. Prueba: `tests/test_ediciones_un_tema.py`.
+
+### 2026-12-16 · La marca a un toque, lo arrastrado de la Mediateca y «Noticias»
+
+Edison: «a la marca me es difícil acceder» y «jalar imágenes desde la Mediateca». Los accesos del banco van en orden
+(Mediateca, Logotipos, Retratos, Recursos, Marcos, Color) y un logotipo se ve entero, sobre damero. Una foto arrastrada
+desde la Mediateca en la vista dividida entra donde se suelta (imagen, fondo o reemplazo), sin subir nada. El registro
+de piezas de prensa se llama ahora «Noticias» («Nueva noticia»): «Piezas» son las del estudio. `?nueva=1` abre el
+editor en su Inicio.
+
+### 2026-12-16 · Las alternativas de Quispillaccta y la Batalla ya no salen oscuras
+
+Edison, tras la unión por tema: «se modificaron algunas piezas… cambiaron de color». No fue la unión: un guion cargó
+el 29/11 las diez alternativas de Quispillaccta y el 09/12 dos de la Batalla de Ayacucho con el relleno en `c`
+(`{type:"solid", c:…}`), y todo pintor del editor lee `c1`, así que el panel crema salía negro. No se notaba porque
+Recientes mostraba las miniaturas que hizo el propio guion; al unirlas, la miniatura de la pieza la pinta el editor.
+Ahora `cargarPag` corrige el relleno al entrar al lienzo y `sanearColores` lo corrige en «Mis ediciones» al arrancar y
+cuando llega algo del servidor: marca la pieza, la guarda (solo esa) y rehace su miniatura. El borde (`stroke.c`) no se
+toca. Prueba: `tests/test_ediciones_colores.py`.
+
 ### 2026-12-16 · «Mis ediciones» se guarda por edición, y un guardado que no entra dice por qué
 
 - El almacén de «Mis ediciones» del despacho llegó a 113 MB el 2026-12-10 (cada pieza lleva sus fotos incrustadas, de 1 a 3,7 MB; hoy, tras retirar lo

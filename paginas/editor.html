@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="editor-avanzado.css"><!-- inicio, elementos, marca, recorte, páginas, tamaño mágico (editor-avanzado.js) -->
 <script src="estudio-iconos.js"></script><!-- juego único de íconos de la interfaz: icono("nombre") -->
 <script src="estudio-movil.js" defer></script><!-- teléfono: paneles en cajones, cabecera deslizable -->
+<script src="estudio-compartir.js"></script><!-- «Compartir»: en qué red, con su logo -->
 <script src="estudio-banco.js"></script><!-- el banco como la Mediateca: su búsqueda, sus días, pintado por partes -->
 <script src="imgbank.js"></script><!-- banco de fotos del despacho (opcional; si falta, el panel se oculta) -->
 <style>
@@ -387,6 +388,9 @@ input[type=color]{width:34px; height:28px;}
             <button type="button" data-f="c" aria-expanded="false" title="Color del texto seleccionado"><span class="bt-a">A<i></i></span></button>
             <button type="button" data-f="quitar" title="Quitar el formato de lo seleccionado"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5h11M10.5 5 8 19M4 4l16 16"/></svg></button>
             <span class="bt-sep"></span>
+            <button type="button" data-f="vinetas" title="Lista con viñetas (Ctrl+Mayús+8)" aria-label="Lista con viñetas"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><circle cx="5" cy="6" r="1" fill="currentColor"/><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="5" cy="18" r="1" fill="currentColor"/></svg></button>
+            <button type="button" data-f="numeros" title="Lista numerada (Ctrl+Mayús+7)" aria-label="Lista numerada"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6h9M11 12h9M11 18h9"/><path d="M4 4h1v4M4 8h2" stroke-width="1.6"/><path d="M4 11.5a1 1 0 0 1 2 .5L4 14h2" stroke-width="1.6"/><path d="M4 17h2l-1 1.2a1 1 0 1 1-1 1.3" stroke-width="1.6"/></svg></button>
+            <span class="bt-sep"></span>
             <button type="button" data-f="menos" title="Reducir el tamaño de todo el texto">A−</button>
             <span class="bt-tam" title="Tamaño de todo el texto (px)"></span>
             <button type="button" data-f="mas" title="Aumentar el tamaño de todo el texto">A+</button>
@@ -604,6 +608,24 @@ function cubreGiro(o){
   const w=Math.abs(o.w)||1, h=Math.abs(o.h)||1;
   return c+Math.max(h/w,w/h)*n;
 }
+/* Voltear (2026-12-18): flipX/flipY espejan el objeto sobre su centro, DESPUÉS del giro, como en Canva. Los tres
+   pintores lo aplican igual: el navegador (CSS scale), el lienzo (ctx.scale) y el SVG editable (matrix). */
+const VOLTEO_H=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px"><path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7 3 17h6z"/><path d="m15 7 6 10h-6z" fill="currentColor" fill-opacity=".25"/></svg>`;
+const VOLTEO_V=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px"><path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9 17 3v6z"/><path d="m7 15 10 6v-6z" fill="currentColor" fill-opacity=".25"/></svg>`;
+/* Trazo a mano alzada (2026-12-18): una forma `shape:"trazo"` con o.pts=[[u,v],…] en 0..1 de su caja (con o.recto, sin suavizar). Se suaviza con
+   curvas por los puntos medios y el grosor no se deforma al estirar la caja. Los tres pintores dibujan ESTA cadena (el
+   lienzo, con Path2D), así que no pueden discrepar. */
+function trazoD(o,w,h,x=0,y=0){
+  const p=(o.pts||[]).map(([u,v])=>[x+u*w,y+v*h]), f=k=>+k.toFixed(2);
+  if(!p.length)return "";
+  if(p.length===1)return `M${f(p[0][0])} ${f(p[0][1])}l0.01 0`;   // un toque: un punto redondo
+  let d=`M${f(p[0][0])} ${f(p[0][1])}`;
+  if(o.recto)return d+p.slice(1).map(q=>`L${f(q[0])} ${f(q[1])}`).join("");   // línea quebrada (gráfico de línea): pasa por cada punto
+  for(let i=1;i<p.length-1;i++){ const mx=(p[i][0]+p[i+1][0])/2, my=(p[i][1]+p[i+1][1])/2;
+    d+=`Q${f(p[i][0])} ${f(p[i][1])} ${f(mx)} ${f(my)}`; }
+  const u=p[p.length-1]; return d+`L${f(u[0])} ${f(u[1])}`;
+}
+function volteoCss(o){ return (o&&(o.flipX||o.flipY))?` scale(${o.flipX?-1:1},${o.flipY?-1:1})`:""; }
 function filtroCss(f,s=1){ f=f||{}; return `brightness(${f.br??100}%) contrast(${f.ct??100}%) saturate(${f.sat??100}%) hue-rotate(${f.hue||0}deg) grayscale(${f.gris||0}%) sepia(${f.sepia||0}%) invert(${f.inv||0}%) blur(${(f.blur||0)*s}px)`; }
 /* ====== MARCADORES DEL PERFIL: {{titular}}, {{cargo}}, {{region}}, {{sede}}… ======
    Las plantillas nativas no llevan nombres ni lugares de un cliente: llevan marcadores que se llenan al crear
@@ -809,11 +831,12 @@ E.Store=(()=>{
   const CLAVE_EDICIONES="identidad_editor_ediciones_v1";
   /* claves cuyo valor es una lista que el servidor FUSIONA por este campo */
   const FUSION={"identidad_editor_ediciones_v1":"id",
-    "identidad_editor_fuentes_v1":"familia"};   // fuentes propias: dos pestañas que instalan fuentes no se borran entre sí
+    "identidad_editor_fuentes_v1":"familia",
+    "identidad_editor_comentarios_v1":"id"};    // comentarios (2026-12-18): dos personas que comentan a la vez no se pisan   // fuentes propias: dos pestañas que instalan fuentes no se borran entre sí
   /* claves conocidas del editor de publicaciones (para migrar el localStorage
      previo al almacén del servidor la primera vez). */
   const CLAVES=["identidad_editor_tpls_v1","identidad_editor_default_v1",
-    "identidad_editor_ediciones_v1","identidad_editor_edicion_actual_v1",
+    "identidad_editor_ediciones_v1","identidad_editor_comentarios_v1",
     "identidad_editor_session_v1"];
   /* listas de FUSION que viajan por elemento: solo se manda lo que cambió desde lo confirmado.
      Lo cambiado se reconoce por la MARCA del elemento (su `mod` o su `fecha`, la mayor): todo lo que
@@ -1000,15 +1023,15 @@ E.Store=(()=>{
     idos.concat(muertos).forEach(id=>{
       if(pos.has(id)&&!intacto(id))return;   // lo siguió editando: no se le quita de las manos
       delete c[id]; if(pos.has(id)){ fuera.add(id); cambio=true; } });
-    const nuevos=[];
+    const nuevos=[], ids=[];
     traidos.forEach((e,id)=>{ if(id===null)return;
-      if(!pos.has(id)){ nuevos.push(e); c[id]=_marcaDe(e); cambio=true; return; }
+      if(!pos.has(id)){ nuevos.push(e); c[id]=_marcaDe(e); cambio=true; ids.push(id); return; }
       if(!intacto(id))return;
-      lista[pos.get(id)]=e; c[id]=_marcaDe(e); cambio=true; });
+      lista[pos.get(id)]=e; c[id]=_marcaDe(e); cambio=true; ids.push(id); });
     if(!cambio)return;
     const salida=_intercalar(lista.filter(e=>!fuera.has(_idDe(e,por))),nuevos,r.orden||[],por);
     mem[k]=JSON.stringify(salida); _espejo(k,mem[k]);
-    try{ window.dispatchEvent(new CustomEvent("almacen:fusion",{detail:{clave:k}})); }catch(_){}
+    try{ window.dispatchEvent(new CustomEvent("almacen:fusion",{detail:{clave:k,ids}})); }catch(_){}
   }
   async function _enviarParcial(k,val){
     let lista=null; try{ lista=JSON.parse(val); }catch(_){ }
@@ -1060,11 +1083,130 @@ E.Store=(()=>{
     if(servidor) fetch(SRV,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({clave:k,borrar:true})}).catch(()=>{});
   }
+  /* ---------------- «Mis ediciones» en el equipo (2026-12-19) ----------------
+     La lista pesa 84 MB (91 piezas; tres de 14 a 27 MB, por las fotos que van dentro) y el arranque la bajaba entera
+     antes de dibujar nada: en el celular, más de cinco minutos con el lienzo en negro. Ahora queda una copia por pieza
+     en IndexedDB (cabe; en localStorage no) y al arrancar se piden el índice del servidor (unos kB) y solo las piezas
+     cuya marca cambió. Con eso se arma LA MISMA lista que mandaría el servidor, en su orden, y el resto del arranque no
+     cambia: la copia sirve para llegar rápido y nunca gana al servidor (lo que no casa con su índice se trae). Es la
+     misma confianza en la marca con que E.Vivo trae los cambios ajenos. */
+  const Copia=(()=>{
+    const DB="awana-almacen", ED="ediciones", MA="marcas"; let dbp=null;
+    const hay=()=>{ try{ return !!window.indexedDB; }catch(_){ return false; } };
+    function db(){
+      if(!dbp)dbp=new Promise((si,no)=>{ const r=indexedDB.open(DB,1);
+        r.onupgradeneeded=()=>{ const d=r.result; [ED,MA].forEach(n=>{ if(!d.objectStoreNames.contains(n))d.createObjectStore(n); }); };
+        r.onsuccess=()=>si(r.result); r.onerror=()=>no(r.error); r.onblocked=()=>no(new Error("IndexedDB bloqueada")); });
+      return dbp; }
+    const fin=t=>new Promise((si,no)=>{ t.oncomplete=()=>si(); t.onerror=()=>no(t.error); t.onabort=()=>no(t.error); });
+    async function marcas(){                  // Map id -> marca de la copia (sin leer las piezas)
+      const d=await db(), t=d.transaction(MA,"readonly"), o=t.objectStore(MA), out=new Map();
+      const ks=o.getAllKeys(), vs=o.getAll(); await fin(t);
+      ks.result.forEach((k,i)=>out.set(String(k),vs.result[i])); return out; }
+    async function textos(ids){               // Map id -> JSON de la pieza, solo de las pedidas
+      const d=await db(), t=d.transaction(ED,"readonly"), o=t.objectStore(ED), out=new Map();
+      ids.forEach(id=>{ const r=o.get(id); r.onsuccess=()=>{ if(typeof r.result==="string")out.set(id,r.result); }; });
+      await fin(t); return out; }
+    /* deja la copia como `lista` (la del servidor al arrancar): escribe lo que cambió, pieza y marca juntas, una por
+       tanda para no trabar el editor, y quita lo que ya no está */
+    async function poner(lista,por){
+      const d=await db(), antes=await marcas(), vivos=new Set();
+      for(const e of lista){ const id=_idDe(e,por); if(id===null)continue; vivos.add(id);
+        const m=_marcaDe(e); if(antes.get(id)===m)continue;
+        const t=d.transaction([ED,MA],"readwrite");
+        t.objectStore(ED).put(JSON.stringify(e),id); t.objectStore(MA).put(m,id); await fin(t);
+        await new Promise(r=>setTimeout(r,0)); }
+      const idos=[...antes.keys()].filter(id=>!vivos.has(id));
+      if(idos.length){ const t=d.transaction([ED,MA],"readwrite");
+        idos.forEach(id=>{ t.objectStore(ED).delete(id); t.objectStore(MA).delete(id); }); await fin(t); }
+    }
+    return {hay,marcas,textos,poner};
+  })();
+  /* un aviso mientras llegan las piezas (antes, el lienzo en negro y nada más); solo si tarda */
+  const Carga=(()=>{
+    let el=null, t=0, texto="Abriendo tus piezas…";
+    function pintar(){
+      if(!el){
+        if(!document.getElementById("store-carga-estilo")){ const st=document.createElement("style"); st.id="store-carga-estilo";
+          st.textContent="#store-carga{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99990;display:flex;"
+            +"align-items:center;gap:12px;max-width:min(86vw,420px);padding:14px 18px;border-radius:14px;background:var(--est-sup-2);"
+            +"color:var(--est-texto);font:500 var(--est-fs-md)/1.4 var(--est-fuente);box-shadow:var(--est-sombra-menu);pointer-events:none}"
+            +"#store-carga i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid color-mix(in srgb,var(--est-texto) 25%,transparent);"
+            +"border-top-color:var(--est-texto);animation:store-giro .8s linear infinite}"
+            +"@keyframes store-giro{to{transform:rotate(1turn)}}@media (prefers-reduced-motion:reduce){#store-carga i{animation:none}}";
+          document.head.appendChild(st); }
+        el=document.createElement("div"); el.id="store-carga"; el.setAttribute("role","status");
+        el.append(document.createElement("i"),document.createElement("span")); document.body.appendChild(el); }
+      el.lastChild.textContent=texto;
+    }
+    return {
+      empezar(){ clearTimeout(t); t=setTimeout(pintar,700); },
+      decir(s){ texto=s; if(el)pintar(); },
+      fin(){ clearTimeout(t); if(el){ el.remove(); el=null; } } };
+  })();
+  /* lee una respuesta JSON grande contando lo que llega, para decirlo en el aviso */
+  async function _jsonConAvance(r){
+    if(!r.body||!r.body.getReader)return r.json();
+    const lector=r.body.getReader(), trozos=[]; let n=0, dicho=0;
+    for(;;){ const {done,value}=await lector.read(); if(done)break; trozos.push(value); n+=value.length;
+      if(n-dicho>1048576){ dicho=n; Carga.decir("Trayendo las piezas del equipo · "+_mb(n)+" MB"); } }
+    return new Response(new Blob(trozos)).json();
+  }
+  /* «Mis ediciones» armada con la copia del equipo y lo que cambió en el servidor; null si no hay nada que armar.
+     Lanza si algo no cuadra: entonces se trae entera, como siempre. */
+  async function _armarEdiciones(){
+    const k=CLAVE_EDICIONES, por=FUSION[k];
+    const [ri,marcas]=await Promise.all([fetch("api/almacen-indice?"+new URLSearchParams({clave:k}),{cache:"no-store"}),Copia.marcas()]);
+    if(!ri.ok)throw new Error("índice "+ri.status);
+    const j=await ri.json();
+    if(!j||!j.ok||!Array.isArray(j.ediciones))throw new Error("índice sin lista");
+    const ids=j.ediciones.map(e=>_idDe(e,por));
+    if(ids.some(id=>id===null))throw new Error("una pieza sin id");          // no se puede emparejar: que venga entera
+    if(!ids.length)return null;
+    const usar=[], traer=[];
+    j.ediciones.forEach((f,i)=>(marcas.get(ids[i])===_marcaDe(f)?usar:traer).push(ids[i]));
+    const partes=await Copia.textos(usar);
+    usar.forEach(id=>{ if(!partes.has(id))traer.push(id); });
+    /* sin copia todavía (la primera vez en este equipo) se traen todas; con copia, solo las que cambiaron */
+    let hechas=0; const que=marcas.size?"las piezas que cambiaron":"las piezas del equipo";
+    const decir=()=>Carga.decir(traer.length===1&&marcas.size?"Trayendo la pieza que cambió…"
+      :"Trayendo "+que+" · "+hechas+" de "+traer.length);
+    if(traer.length)decir();
+    const cola=traer.slice();
+    async function obrero(){
+      for(let id=cola.shift();id!==undefined;id=cola.shift()){
+        const r=await fetch("api/almacen-edicion?"+new URLSearchParams({clave:k,id}),{cache:"no-store"});
+        if(r.status===404){ hechas++; decir(); continue; }                // la borraron entre el índice y ahora
+        if(!r.ok)throw new Error("pieza "+r.status);
+        const t=await r.json();
+        if(!t||!t.ok||!t.edicion)throw new Error("pieza sin datos");
+        partes.set(id,JSON.stringify(t.edicion)); hechas++; decir(); } }
+    await Promise.all([obrero(),obrero(),obrero()]);
+    return JSON.parse("["+ids.filter(id=>partes.has(id)).map(id=>partes.get(id)).join(",")+"]");
+  }
   async function boot(){                     // lee el estado durable ANTES de abrir nada
     let claves=null;
-    try{ const r=await fetch(SRV,{cache:"no-store"});
-      if(r.ok){const j=await r.json(); if(j&&j.ok){servidor=true;claves=j.claves||{};tope=+j.tope_mb||0;}} }
-    catch(_){ servidor=false; }
+    const conCopia=Copia.hay();
+    Carga.empezar();
+    try{
+      const r=await fetch(conCopia?SRV+"?"+new URLSearchParams({sin:CLAVE_EDICIONES}):SRV,{cache:"no-store"});
+      if(r.ok){const j=await _jsonConAvance(r); if(j&&j.ok){servidor=true;claves=j.claves||{};tope=+j.tope_mb||0;
+        /* `omitidas`: este servidor dejó fuera «Mis ediciones» (uno de antes la manda igual y no lo dice) */
+        if(Array.isArray(j.omitidas)&&j.omitidas.includes(CLAVE_EDICIONES)){
+          let lista;
+          try{ lista=await _armarEdiciones(); }
+          catch(err){ console.warn("almacén: la copia del equipo no sirvió; se trae entera",err);
+            Carga.decir("Trayendo las piezas del equipo…");
+            const r2=await fetch(SRV,{cache:"no-store"}); const j2=r2.ok?await _jsonConAvance(r2):null;
+            if(!(j2&&j2.ok))throw new Error("almacén "+r2.status);
+            claves=j2.claves||{}; lista=null; }
+          if(lista)claves[CLAVE_EDICIONES]=lista; } } } }
+    catch(_){ servidor=false; claves=null; }
+    Carga.fin();
+    /* la copia del equipo, al día con lo que llegó (por detrás: el editor ya puede abrir) */
+    if(servidor&&conCopia&&Array.isArray(claves[CLAVE_EDICIONES])){
+      const lista=claves[CLAVE_EDICIONES];
+      setTimeout(()=>{ Copia.poner(lista,FUSION[CLAVE_EDICIONES]).catch(err=>console.warn("almacén: copia del equipo",err)); },3000); }
     if(servidor){
       const dirty=_dirty();
       for(const k in PARCIAL)conf[k]=_indice(claves[k],FUSION[k]);   // lo que el servidor ya tiene: no se reenvía
@@ -1184,17 +1326,28 @@ E.History=(()=>{
      deshacer; el `src` de una foto no se compara entero —son megabytes— sino por su longitud. */
   function _huella(o){ const c={}; for(const k in o){ if(k==="src"||k==="mod")continue; c[k]=o[k]; }
     c._src=o.src?o.src.length:0; return JSON.stringify(c); }
+  /* La foto se compara además entera: su versión en blanco y negro puede medir lo mismo que la de color, y
+     comparar dos cadenas es barato (el costo de `_huella` estaba en serializarlas). Devuelve los ids que ya no están.
+     La capa que no cambió conserva la marca más nueva de las dos: al deshacer dos pasos seguidos, la instantánea trae
+     la capa del primer paso con su marca vieja, y perderla devolvía ese primer deshacer. */
   function _marcarCambios(antes,ahora){
-    const m=new Map(); (antes||[]).forEach(o=>{ if(o&&o.id)m.set(o.id,_huella(o)); });
+    const m=new Map(); (antes||[]).forEach(o=>{ if(o&&o.id)m.set(o.id,{h:_huella(o),src:o.src,mod:+o.mod||0}); });
     const t=Date.now();
-    (ahora||[]).forEach(o=>{ if(!o||!o.id)return; const h=m.get(o.id);
-      if(h===undefined||h!==_huella(o))o.mod=t; });
+    (ahora||[]).forEach(o=>{ if(!o||!o.id)return; const a=m.get(o.id); m.delete(o.id);
+      if(a===undefined||a.h!==_huella(o)||a.src!==o.src)o.mod=t;
+      else if(a.mod>(+o.mod||0))o.mod=a.mod; });
+    return [...m.keys()];
   }
+  /* Solo se marca lo que cambió AQUÍ, en esta página, desde el paso anterior. Un paso que abre (pila vacía, o el
+     anterior es de otra pieza o de otra página) ni uno `ajeno` marcan nada: lo cargado trae la marca de quien lo hizo.
+     Antes abrir marcaba TODAS las capas con la hora y las guardaba, y una pestaña que abría la pieza mientras otra
+     tenía un cambio en camino lo pisaba con su copia vieja (2026-12-16: abrir el flyer del magisterio selló sus 31
+     capas y lo volvió a guardar sin que nadie lo tocara). */
   function snap(label,ajeno){
-    const _antes=stack[idx]&&stack[idx].data?stack[idx].data.objects:null;
-    _marcarCambios(_antes,E.State.st.objects);
+    const previo=stack[idx];
+    if(!ajeno&&previo&&previo.donde===_donde())_marcarCambios(previo.data.objects,E.State.st.objects);
     stack=stack.slice(0,idx+1);
-    stack.push({label,data:deep({doc:E.State.st.doc,objects:E.State.st.objects,
+    stack.push({label,donde:_donde(),data:deep({doc:E.State.st.doc,objects:E.State.st.objects,
       guides:E.State.st.guides,pal:E.State.st.pal,palVar:E.State.st.palVar,palRoles:E.State.st.palRoles})});
     if(stack.length>max)stack.shift(); idx=stack.length-1; ui();
     /* autoguardado en «Mis ediciones»: cada cambio actualiza la edición actual
@@ -1214,17 +1367,43 @@ E.History=(()=>{
     else { E.Store.set("identidad_editor_session_v1",
       JSON.stringify({...stack[idx].data,ts:Date.now()})); }
   }
+  /* Deshacer y rehacer son cambios como cualquier otro: se marcan y se guardan. Antes no hacían ninguna de las dos
+     cosas, y lo deshecho volvía solo (2026-12-16, el flyer del magisterio: la consigna en blanco y negro, Ctrl+Z, y al
+     rato otra vez en blanco y negro). La instantánea trae cada capa con la marca `mod` que tenía ENTONCES, más vieja
+     que la de la versión deshecha que ya estaba guardada; el siguiente guardado (de cualquier otro cambio) llegaba al
+     servidor, la fusión por capa se quedaba con la marca más reciente, la de lo deshecho, y la «fusión del guardado» la
+     pintaba de vuelta. Ahora la capa que cambia al restaurar lleva la hora de ahora, la que desaparece (deshacer
+     «Añadir», rehacer «Eliminar») deja su lápida, y se autoguarda. */
+  /* Cada paso es de UNA página de UNA edición. Abrir otra pieza o cambiar de página también deja su paso, pero
+     deshacer hasta ahí volcaría las capas de la otra en esta, y ahora deshacer guarda: no se cruza. */
+  function _donde(){ const a=E.Ediciones&&E.Ediciones.actual, p=a&&a.paginas&&a.paginas[a.pag];
+    return a?a.id+"/"+((p&&p.id)||a.pag||0):""; }
+  const _alcanza=i=>i>=0&&i<stack.length&&stack[i].donde===_donde();
   function restore(i){
-    if(i<0||i>=stack.length)return; idx=i;
-    const d=deep(stack[i].data);
+    if(!_alcanza(i))return; idx=i;
+    const d=deep(stack[i].data), antes=E.State.st.objects;
     E.State.st.doc=d.doc; E.State.st.objects=d.objects; E.State.st.guides=d.guides||{v:[],h:[]};
     E.State.st.pal=d.pal||E.State.st.pal; E.State.st.palVar=d.palVar||0; E.State.st.palRoles=d.palRoles||null;
+    const quitadas=_marcarCambios(antes,E.State.st.objects);
     E.State.setSel([]); E.View.applyDocSize(); E.Render.all(); E.Panels.syncDocSel(); ui();
+    if(E.Ediciones&&E.Ediciones.actual){
+      if(quitadas.length&&E.Ediciones.apuntarCapasBorradas)E.Ediciones.apuntarCapasBorradas(quitadas);
+      E.Ediciones.autosave(); }
+    else E.Store.set("identidad_editor_session_v1",JSON.stringify({...stack[idx].data,ts:Date.now()}));
   }
   const undo=()=>restore(idx-1), redo=()=>restore(idx+1);
-  function ui(){ $("#btn-undo").disabled=idx<=0; $("#btn-redo").disabled=idx>=stack.length-1;
+  function ui(){ $("#btn-undo").disabled=!_alcanza(idx-1); $("#btn-redo").disabled=!_alcanza(idx+1);
     if(E.Layers&&$("#rbody").dataset.tab==="hist")E.Layers.renderHist(); }
-  return {snap,undo,redo,get stack(){return stack},get idx(){return idx},restore};
+  /* Corrige el último paso con el estado de ahora, sin abrir otro (2026-12-18): soltar un elemento arrastrado desde
+     el panel lo añade centrado y luego lo lleva a donde se soltó; deshacer debe quitarlo de una vez, no devolverlo
+     primero al centro. Solo si el último paso es de esta misma página. */
+  function enmendar(){
+    const t=stack[idx]; if(!t||t.donde!==_donde())return snap("Mover");
+    t.data=deep({doc:E.State.st.doc,objects:E.State.st.objects,guides:E.State.st.guides,pal:E.State.st.pal,
+      palVar:E.State.st.palVar,palRoles:E.State.st.palRoles});
+    if(E.Ediciones&&E.Ediciones.actual)E.Ediciones.autosave();
+  }
+  return {snap,undo,redo,enmendar,get stack(){return stack},get idx(){return idx},restore};
 })();
 
 /* ============================ RENDER =========================== */
@@ -1251,6 +1430,8 @@ E.Render=(()=>{
       body=`<line x1="0" y1="${h/2}" x2="${w-ah*1.2}" y2="${h/2}" stroke="${o.stroke.c}" stroke-width="${s2}" stroke-linecap="round"/><polygon points="${w},${h/2} ${w-ah*1.6},${h/2-ah} ${w-ah*1.6},${h/2+ah}" fill="${o.stroke.c}"/>`;}
     else if(o.shape==="star"){body=`<polygon points="${starPts(o)}" ${st} stroke-linejoin="round"/>`;}
     const sh=o.shadow&&o.shadow.on?`filter="drop-shadow(${o.shadow.x}px ${o.shadow.y}px ${o.shadow.blur}px ${o.shadow.color})"`:"";
+    if(o.shape==="trazo")return `<svg width="100%" height="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" overflow="visible" ${sh}>`+
+      `<path d="${trazoD(o,w,h)}" fill="none" stroke="${o.stroke.c}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     /* Formas de BIBLIOTECA: path SVG en coords 0..100 (crece sin límite). */
     if(o.shape==="path"){
       const swP=sw>0?(sw*100/Math.max(w,h)).toFixed(2):0;
@@ -1358,7 +1539,7 @@ E.Render=(()=>{
       if(o.hidden)return "";
       return `<div class="obj ${o.locked?"locked":""}" data-id="${o.id}" style="left:${o.x}px;top:${o.y}px;width:${o.w}px;`+
         (o.type==="text"?"":`height:${o.h}px;`)+
-        `transform:rotate(${o.rot||0}deg);opacity:${o.opacity??1};mix-blend-mode:${o.blend||"normal"};`+
+        `transform:rotate(${o.rot||0}deg)${volteoCss(o)};opacity:${o.opacity??1};mix-blend-mode:${o.blend||"normal"};`+
         (o.id===TEXTO_EN_EDICION?"visibility:hidden;":"")+`">${objHtml(o)}</div>`;
     }).join("");
     // sincronizar altura real del texto
@@ -1372,7 +1553,7 @@ E.Render=(()=>{
     if(E.Fiel&&E.Fiel.puesto)E.Fiel.refrescar();
     el.style.left=o.x+"px"; el.style.top=o.y+"px"; el.style.width=o.w+"px";
     if(o.type!=="text")el.style.height=o.h+"px";
-    el.style.transform=`rotate(${o.rot||0}deg)`; el.style.opacity=o.opacity??1; el.style.mixBlendMode=o.blend||"normal";
+    el.style.transform=`rotate(${o.rot||0}deg)${volteoCss(o)}`; el.style.opacity=o.opacity??1; el.style.mixBlendMode=o.blend||"normal";
     el.style.visibility=o.id===TEXTO_EN_EDICION?"hidden":"";
     el.innerHTML=objHtml(o); if(o.type==="text")o.h=el.offsetHeight;
   }
@@ -1795,17 +1976,58 @@ E.Input=(()=>{
     ted.style.display="none"; editId=null; TEXTO_EN_EDICION=null; ocultarBarra();
     document.removeEventListener("pointerdown",fuera,true);
   }
-  /* Al salir del texto se guarda; no si el foco pasó a la barra (o a su selector de color). */
-  function fuera(e){ if(editId==null)return; if(ted.contains(e.target)||barra.contains(e.target))return; commitText(); }
+  /* Al salir del texto se guarda; no si el foco pasó a la barra de formato, a la barra superior (editor-acciones.js)
+     o a una de sus ventanitas, incluido el selector de color: desde ahí se sigue dando formato a lo marcado. */
+  const deLaEdicion=t=>!!t&&(t===ted||ted.contains(t)||barra.contains(t)||!!(t.closest&&t.closest("#ac-contexto,.ac-cx-pop,.pop,#mv-barra,#mv-hoja")));
+  function fuera(e){ if(editId==null)return; if(deLaEdicion(e.target))return; commitText(); }
   ted.addEventListener("blur",()=>setTimeout(()=>{
     if(editId==null)return; const a=document.activeElement;
-    if(a===ted||barra.contains(a))return; commitText(); },0));
+    if(deLaEdicion(a))return; commitText(); },0));
   ted.addEventListener("keydown",e=>{
     if(e.key==="Escape"){ e.preventDefault(); const id=editId; cerrarEdicion();
       const el=$(`#objlayer [data-id="${id}"]`); if(el)el.style.visibility=""; }
     else if((e.ctrlKey||e.metaKey)&&!e.altKey&&/^[biu]$/i.test(e.key)){
       e.preventDefault(); alternar({b:"w",i:"i",u:"u"}[e.key.toLowerCase()]); }
+    else if((e.ctrlKey||e.metaKey)&&e.shiftKey&&!e.altKey&&(e.code==="Digit8"||e.code==="Digit7")){
+      e.preventDefault(); listaEnEdicion(e.code==="Digit8"?"vinetas":"numeros"); }
+    else if(e.key==="Enter"&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&seguirLista())e.preventDefault();
     e.stopPropagation(); });
+  /* ---- Listas en el editor en el lugar (2026-12-18) ----
+     La marca va en el mismo texto (E.Acciones las pone y las quita); aquí se cuida el cursor: se queda en su renglón
+     y en su letra aunque la marca de delante cambie de largo. Intro en un renglón de lista abre el siguiente con su
+     marca (y renumera); Intro en un renglón de lista vacío quita la marca y termina la lista, como en Canva o Docs. */
+  function cursor(){ const s=document.getSelection(); if(!s.rangeCount||!ted.contains(s.anchorNode))return null;
+    const r=s.getRangeAt(0); return Rico.indice(ted,r.endContainer,r.endOffset); }
+  function reescribir(fn,c=cursor()){
+    const o=editId!=null&&E.State.byId(editId); if(!o||!E.Acciones)return;
+    const antes=Rico.leer(ted), viejo=antes.map(x=>x.t).join(""), segs=fn(antes), nuevo=segs.map(x=>x.t).join("");
+    const n=Rico.normalizar(o,segs); ted.innerHTML=Rico.html(o,n.length?n:[{t:""}]);
+    let p=nuevo.length;
+    if(c!=null){ const M=E.Acciones.marcaLista, vl=viejo.split("\n"), nl=nuevo.split("\n");
+      let i=0, ini=0; while(i<vl.length-1&&c>ini+vl[i].length){ ini+=vl[i].length+1; i++; }
+      const pv=((vl[i]||"").match(M)||[""])[0].length, pn=((nl[i]||"").match(M)||[""])[0].length;
+      p=nl.slice(0,i).reduce((a,l)=>a+l.length+1,0)+Math.max(pn,c-ini-pv+pn); }
+    ted.focus(); seleccionar([p,p]); ted.dispatchEvent(new Event("input"));
+  }
+  function listaEnEdicion(tipo){ reescribir(segs=>E.Acciones.alternarLista(segs,tipo)); }
+  function seguirLista(){
+    const c=cursor(); if(c==null||!E.Acciones)return false;
+    const texto=Rico.leer(ted).map(x=>x.t).join(""), ini=texto.lastIndexOf("\n",c-1)+1;
+    let fin=texto.indexOf("\n",c); if(fin<0)fin=texto.length;
+    const linea=texto.slice(ini,fin), m=linea.match(E.Acciones.marcaLista); if(!m)return false;
+    if(!linea.slice(m[0].length).trim()){   // renglón de lista vacío: termina la lista (quita la marca y deja el renglón)
+      /* lo borra el navegador: así un último renglón vacío sigue a la vista y el cursor se queda en él */
+      seleccionar([ini,ini+linea.length]); document.execCommand("delete");
+      return true; }
+    const sig=/^•/.test(m[0])?"•\u00a0":"1."+"\u00a0";
+    const segs=Rico.leer(ted), k=Rico.aplicar(segs,c,c,{}), nuevo=[]; let p=0, puesto=false;
+    k.forEach(x=>{ if(!puesto&&p>=c){ nuevo.push({...x,t:"\n"+sig}); puesto=true; } nuevo.push(x); p+=x.t.length; });
+    if(!puesto)nuevo.push({...(k[k.length-1]||{}),t:"\n"+sig});
+    ted.innerHTML=Rico.html(E.State.byId(editId),nuevo); seleccionar([c+1+sig.length,c+1+sig.length]);
+    reescribir(s2=>E.Acciones.renumerar(s2));
+    return true;
+  }
+  E.TextoLista=listaEnEdicion;
   /* Con «a la medida», la caja sigue a la letra mientras se escribe: si solo se ajustara al
      guardar, el texto daría un salto al cerrar el editor. */
   ted.addEventListener("input",()=>{
@@ -1898,6 +2120,7 @@ E.Input=(()=>{
     const b=e.target.closest("[data-f]"); if(!b)return;
     const f=b.dataset.f, o=E.State.byId(editId); if(!o)return;
     if(f==="w"||f==="i"||f==="u")alternar(f);
+    else if(f==="vinetas"||f==="numeros")listaEnEdicion(f);
     else if(f==="c"){ colores.hidden=!colores.hidden; b.setAttribute("aria-expanded",String(!colores.hidden));
       if(!colores.hidden){ const r=rango()||guardado; pintarColores(r?Rico.estado(o,Rico.leer(ted),r[0],r[1]).c:null); }
       ubicarBarra(); }
@@ -1913,7 +2136,16 @@ E.Input=(()=>{
   /* ¿hay un arrastre en curso? E.Vivo lo pregunta: mientras mueves una capa, lo que llegue
      de fuera no puede tocarla. */
   const arrastrando=()=>mode!=null;
-  return {editing,reubicar,arrastrando};
+  /* La barra superior cambia el cuadro entero mientras se escribe: el editor en el lugar toma la letra, el tamaño o
+     la alineación nuevos sin perder lo marcado; y el color, si hay algo marcado, va solo a eso. */
+  function restilar(){
+    const o=editId!=null&&E.State.byId(editId); if(!o)return;
+    const segs=Rico.leer(ted), r=rango()||guardado;
+    estiloEditor(o); ted.innerHTML=Rico.html(o,Rico.normalizar(o,segs));
+    if(r){ ted.focus(); seleccionar(r); } pintarBarra(); ubicarBarra();
+  }
+  function colorMarcado(c){ const r=editId!=null&&rango(); if(!r||r[0]===r[1])return false; formatear({c}); return true; }
+  return {editing,reubicar,arrastrando,restilar,colorMarcado};
 })();
 
 /* ============================ COLOR UI ========================= */
@@ -3053,6 +3285,9 @@ E.Titular=(()=>{
   }
   function enganchar(body,o,commit,refresh){
     const B=id=>body.querySelector("#"+id);
+    /* Un texto con tramos de formato (o en arco) no trae los controles del titular (panel() deja solo una nota):
+       sin esta salida, seleccionarlo rompía el panel de propiedades entero (2026-12-18). */
+    if(!B("rel-on"))return;
     const base=()=>{ o.relleno=o.relleno||{tipo:"patron",patron:"rombos",c1:T("qillu.400"),c2:T("puka.600"),escala:1}; return o.relleno; };
     body.querySelectorAll("[data-pat]").forEach(b=>b.onclick=()=>{
       const r=base(); r.tipo="patron"; r.patron=b.dataset.pat; commit("Relleno del titular"); refresh(); });
@@ -3625,9 +3860,10 @@ E.Panels=(()=>{
       lp.innerHTML=`<div class="p-title">Imagen</div>
         <button class="p-btn" id="img-up" style="width:100%">⬆ Subir imagen…</button>
         <button class="p-btn" id="img-slot" style="width:100%;margin-top:8px">▢ Marco de imagen (vacío)</button>
-        <button class="p-btn" id="img-ia" style="width:100%;margin-top:8px" disabled title="Estructura lista; la integración con IA llegará después">✂ Quitar fondo (IA), próximamente</button>
+        <button class="p-btn" id="img-ia" style="width:100%;margin-top:8px" title="Quita el fondo de la foto elegida en el lienzo (se puede retocar y restaurar)">✂ Quitar el fondo de la foto elegida</button>
         <button class="p-btn" id="img-selmodo" style="width:100%;margin-top:8px">${bancoModoSel?"✓ Modo selección (lote) activo":"☑ Seleccionar varias (modo lote)"}</button>`+
-        (banco.length?(()=>{ const cs=[...new Set(banco.map(f=>f.carpeta||"General"))].sort();
+        (banco.length?(()=>{ // los filtros en el orden de la Mediateca: Mediateca, la marca por categoría, lo del editor
+          const cs=window.EstudioBanco?EstudioBanco.carpetas(banco).map(c=>c.valor):[...new Set(banco.map(f=>f.carpeta||"General"))].sort();
           const chip=(v,t)=>`<button class="tagchip${bancoFiltro===v?" on":""}" data-tag="${v}">${t}</button>`;
           return `<input type="search" id="bancoq" placeholder="Buscar: título, pie, lugar, etiqueta, álbum…" value="${String(bancoQ).replace(/"/g,"&quot;")}" style="width:100%;margin-top:14px">
           <div class="p-title" style="margin-top:10px">Banco de fotos (${banco.length.toLocaleString("es-PE")})${srv?` <button id="img-refresh" title="Releer el banco ahora" aria-label="Releer el banco" style="float:right;background:none;border:0;cursor:pointer;font:inherit">${icono("refrescar")}</button>`:""}</div>
@@ -3667,6 +3903,9 @@ E.Panels=(()=>{
         } else insertar(src,"Imagen","");
       });
       lp.querySelector("#img-slot").onclick=()=>add(NEW.image({}));
+      lp.querySelector("#img-ia").onclick=()=>{ const o=E.State.selObjs()[0];
+        if(!o||o.type!=="image"||!o.src)return toast("Elige primero una foto en el lienzo");
+        if(E.Avz&&E.Avz.fondo)E.Avz.fondo.abrir(o); };
       const rf=lp.querySelector("#img-refresh");
       if(rf)rf.onclick=()=>E.Banco.cargar().then(ok=>{ if(ok){toast("Banco actualizado ✓");paint();} });
 
@@ -3687,7 +3926,7 @@ E.Panels=(()=>{
         vis.forEach((f,i)=>{ f.__v=i; });
         const grupos=EB.agrupar(vis), porNombre=new Map(grupos.map(g=>[g.nombre,g.items]));
         const celda=f=>{ const sel=bancoSel.has(f.src);
-          return `<button class="icon-cell${sel?" sel":""}" data-b="${f.__v}" draggable="${!bancoModoSel}" title="${esc(EB.titulo(f))}${f.credito?" · "+esc(f.credito):""}" style="position:relative;aspect-ratio:4/3;padding:0;overflow:hidden"><img src="${esc(EB.miniatura(f.src))}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;border-radius:7px">${bancoModoSel?`<span class="selmark">${sel?"✓":""}</span>`:""}</button>`; };
+          return `<button class="icon-cell${sel?" sel":""}" data-b="${f.__v}" draggable="${!bancoModoSel}" title="${esc(EB.titulo(f))}${f.credito?" · "+esc(f.credito):""}" style="position:relative;aspect-ratio:4/3;padding:0;overflow:hidden"><img src="${esc(EB.miniatura(f.src))}" alt="" loading="lazy" decoding="async" ${EB.esMarca&&EB.esMarca(f)?' class="est-banco-marca"':""} style="width:100%;height:100%;object-fit:cover;border-radius:7px">${bancoModoSel?`<span class="selmark">${sel?"✓":""}</span>`:""}</button>`; };
         /* en modo lote, el separador de cada grupo (día) selecciona o quita el grupo entero */
         const separador=g=>{ const todosSel=g.items.every(f=>bancoSel.has(f.src));
           return `<div class="banco-sep est-banco-grupo" style="grid-column:1/-1"><span class="est-banco-grupo__nombre">${esc(g.nombre)}</span>`
@@ -3804,7 +4043,10 @@ E.Drop=(()=>{
   }
 
   const TIPO_BANCO="application/x-identidad-banco";
-  const esImagen=e=>{const t=[...((e.dataTransfer||{}).types||[])];return t.includes("Files")||t.includes(TIPO_BANCO);};
+  /* Lo arrastrado desde la Mediateca, en el otro panel de Qillqa (2026-12-16): llega su id, no el archivo; aquí se
+     vuelve la foto de este banco (el mismo archivo enlazado) y se trata igual que una arrastrada del banco. */
+  const TIPO_MEDIO="application/x-qillqa-medio";
+  const esImagen=e=>{const t=[...((e.dataTransfer||{}).types||[])];return t.includes("Files")||t.includes(TIPO_BANCO)||t.includes(TIPO_MEDIO);};
   let depth=0;
   const mostrar=()=>wrap.classList.add("on");
   const ocultar=()=>{depth=0;wrap.classList.remove("on");rz.classList.remove("on");objetivo=null;wrap.querySelectorAll(".dz-zona").forEach(z=>z.classList.remove("on"));};
@@ -3860,6 +4102,22 @@ E.Drop=(()=>{
   }
   async function manejar(e,zona,target){
     const dt=e.dataTransfer; if(!dt)return;
+    if([...(dt.types||[])].includes(TIPO_MEDIO)&&window.EstudioBanco){
+      const ids=EstudioBanco.idsDe(e);   // antes de esperar nada: luego el arrastre ya no se lee
+      let r=EstudioBanco.deMediateca(ids,E.Banco.items());
+      if(r.faltan&&E.Banco.activo()){ await E.Banco.cargar().catch(()=>{}); r=EstudioBanco.deMediateca(ids,E.Banco.items()); }
+      if(!r.items.length){ toast(r.faltan?"Eso aún no está en el banco del editor (un documento o un video no se ponen aquí)":"Nada que poner"); return; }
+      const lista=(zona==="fondo"||zona==="reemplazar")?r.items.slice(0,1):r.items;
+      for(const [i,f] of lista.entries()){
+        try{ const dataURL=await E.Banco.fuenteADataURL(f.src), nombre=f.name, cred=f.credito||"";
+          if(zona==="reemplazar"&&target) reemplazar(target,dataURL,nombre,cred);
+          else if(zona==="fondo") ponerFondo(dataURL,nombre,cred);
+          else insertarImagen(dataURL,nombre,cred,i*36);
+        }catch(_){ toast("No se pudo cargar la foto de la Mediateca"); }
+      }
+      if(r.faltan) toast(`${r.faltan} de lo soltado no se puede poner en una pieza (video o documento)`);
+      return;
+    }
     const raw=dt.getData(TIPO_BANCO);
     if(raw){                                     // arrastrado desde el Banco del panel
       try{const f=JSON.parse(raw), dataURL=await E.Banco.fuenteADataURL(f.src);
@@ -3979,9 +4237,13 @@ E.Props=(()=>{
         <div class="f-mini">
           <button class="mini-btn" data-dist="h" title="Distribuir horizontal (3+)">↔ Distribuir</button>
           <button class="mini-btn" data-dist="v" title="Distribuir vertical (3+)">↕ Distribuir</button></div>
+        <div class="f-mini">
+          <button class="mini-btn" id="p-vh" title="Voltear el conjunto en horizontal (Mayús+H)">${VOLTEO_H} Voltear</button>
+          <button class="mini-btn" id="p-vv" title="Voltear el conjunto en vertical (Mayús+V)">${VOLTEO_V} Voltear</button></div>
         ${row("X / Y",num("g-x",bx)+num("g-y",by))}
         ${row("Ancho/Alto",num("g-w",bw)+num("g-h",bh))}
         <p class="note" style="margin-top:6px">Arrastra los tiradores de la caja para escalar el conjunto (esquina = proporcional). Ctrl/⌘/Shift+clic amplía la selección.</p>`;
+      [["#p-vh","voltear-h"],["#p-vv","voltear-v"]].forEach(([q,k])=>{ const x=body.querySelector(q); if(x)x.onclick=()=>E.Acciones&&E.Acciones.ejecutar(k); });
       hookMulti(sel); if(E.Avz)E.Avz.propsExtra(body,sel); return; }
     const o=sel[0];
     let html=`<div class="p-title">${o.name}</div>
@@ -3998,7 +4260,11 @@ E.Props=(()=>{
       row("X / Y",num("p-x",o.x)+num("p-y",o.y))+
       row("Ancho/Alto",num("p-w",o.w)+num("p-h",o.h))+
       row("Rotación",num("p-rot",o.rot||0)+`<label style="width:auto">Opacidad</label><input type="range" id="p-op" min="0" max="100" value="${(o.opacity??1)*100}" style="flex:1">`)+
-      row("Mezcla",`<select id="p-blend">${MEZCLAS.map(([v,n])=>`<option value="${v}" ${(o.blend||"normal")===v?"selected":""}>${n}</option>`).join("")}</select>`);
+      row("Mezcla",`<select id="p-blend">${MEZCLAS.map(([v,n])=>`<option value="${v}" ${(o.blend||"normal")===v?"selected":""}>${n}</option>`).join("")}</select>`)+
+      /* Voltear (2026-12-18): no a un texto suelto (se leería al revés); sí a varios, que se espejan en conjunto */
+      (sel.some(x=>x.type!=="text")||sel.length>1?row("Voltear",
+        `<button class="mini-btn${sel.every(x=>x.type==="text"||x.flipX)?" on":""}" id="p-vh" title="Voltear en horizontal (Mayús+H)" aria-label="Voltear en horizontal">${VOLTEO_H} Horizontal</button>`+
+        `<button class="mini-btn${sel.every(x=>x.type==="text"||x.flipY)?" on":""}" id="p-vv" title="Voltear en vertical (Mayús+V)" aria-label="Voltear en vertical">${VOLTEO_V} Vertical</button>`):"");
     if(o.type==="text"){
       html+=`<div class="p-title" style="margin-top:12px">Texto</div>`+
         row("Fuente",`<input id="t-font" list="lista-fuentes" value="${o.font}" style="flex:1;min-width:0" title="Escribe para buscar entre todas las fuentes de Google o las tuyas">`+
@@ -4031,11 +4297,11 @@ E.Props=(()=>{
     }
     if(o.type==="shape"){
       html+=`<div class="p-title" style="margin-top:12px">Forma</div>`+
-        row("Relleno","<span id='s-fill'></span>"+`<select id="s-ftype" style="width:100px">
+        (o.shape==="trazo"?"":row("Relleno","<span id='s-fill'></span>"+`<select id="s-ftype" style="width:100px">
           <option value="solid" ${o.fill.type==="solid"?"selected":""}>Sólido</option>
           <option value="gradient" ${o.fill.type==="gradient"?"selected":""}>Degradado</option>
-          <option value="none" ${o.fill.type==="none"?"selected":""}>Ninguno</option></select>`)+
-        row("Borde","<span id='s-stroke'></span>"+num("s-sw",o.stroke.w,52))+
+          <option value="none" ${o.fill.type==="none"?"selected":""}>Ninguno</option></select>`))+
+        row(o.shape==="trazo"?"Trazo":"Borde","<span id='s-stroke'></span>"+num("s-sw",o.stroke.w,52))+
         (o.shape==="rect"?row("Esquinas",num("s-radius",o.radius)):"")+
         (o.shape==="star"?row("Puntas",num("s-points",o.points,52)+`<label style="width:auto">Interior</label><input type="range" id="s-inner" min="20" max="80" value="${o.inner*100}" style="flex:1">`):"")+
         row("Sombra",`<input type="checkbox" id="s-shadow" ${o.shadow.on?"checked":""}>`);
@@ -4125,6 +4391,7 @@ E.Props=(()=>{
       o[k==="rot"?"rot":k]=+el.value; })));
     const op=body.querySelector("#p-op"); if(op)op.oninput=()=>{sel.forEach(o=>o.opacity=op.value/100);sel.forEach(o=>E.Render.one(o.id));};
     if(op)op.onchange=()=>E.History.snap("Opacidad");
+    [["#p-vh","voltear-h"],["#p-vv","voltear-v"]].forEach(([q,a])=>{ const b=body.querySelector(q); if(b)b.onclick=()=>E.Acciones&&E.Acciones.ejecutar(a); });
     const bl=body.querySelector("#p-blend"); if(bl)bl.onchange=()=>{sel.forEach(o=>{o.blend=bl.value;E.Render.one(o.id);});E.History.snap("Mezcla");};
   }
   /* Manipulación CONJUNTA de varios objetos: alinear entre sí, distribuir,
@@ -4187,10 +4454,10 @@ E.Props=(()=>{
       [["t-shx","x"],["t-shy","y"],["t-shb","blur"]].forEach(([id,k])=>B(id).onchange=e=>{o.shadow[k]=+e.target.value;o.shadow.on=true;commit();});
     }
     if(o.type==="shape"){
-      B("s-fill").appendChild(E.Color.swatchBtn(o.fill.type==="gradient"?deep(o.fill):o.fill.c1,true,v=>{
+      if(B("s-fill"))B("s-fill").appendChild(E.Color.swatchBtn(o.fill.type==="gradient"?deep(o.fill):o.fill.c1,true,v=>{
         if(typeof v==="string")Object.assign(o.fill,{type:"solid",c1:v}); else o.fill=v;
         E.Fondo.aviso(E.Fondo.seguirColor(o)); E.Render.all();}));
-      B("s-ftype").onchange=e=>{o.fill.type=e.target.value;commit();};
+      if(B("s-ftype"))B("s-ftype").onchange=e=>{o.fill.type=e.target.value;commit();};
       B("s-stroke").appendChild(E.Color.swatchBtn(o.stroke.c,false,v=>{o.stroke.c=v;E.Render.all();}));
       B("s-sw").onchange=e=>{o.stroke.w=+e.target.value;commit();};
       if(B("s-radius"))B("s-radius").onchange=e=>{o.radius=+e.target.value;commit();};
@@ -4298,9 +4565,15 @@ E.Layers=(()=>{
   }
   function renderHist(){
     if(body.dataset.tab!=="hist")return;
-    body.innerHTML=`<div class="p-title">Historial</div>`+
+    /* las versiones de la pieza (fotos fijas que quedan) arriba; abajo, los pasos de esta sesión (deshacer) */
+    const V=E.Acciones&&E.Acciones.versiones;
+    body.innerHTML=(V?`<div class="p-title">Versiones</div><div class="hist-versiones">`+
+        `<button type="button" class="btn" data-hv="ver">${(window.icono&&icono("historial","ico--sm"))||""}Historial de versiones</button>`+
+        `<button type="button" class="btn" data-hv="nombrar">Guardar una versión con nombre</button></div>`:"")+
+      `<div class="p-title">${V?"Pasos de esta sesión":"Historial"}</div>`+
       E.History.stack.map((s,i)=>`<div class="hist-item ${i===E.History.idx?"cur":""}" data-i="${i}">${i+1}. ${s.label}</div>`).join("");
     body.querySelectorAll(".hist-item").forEach(el=>el.onclick=()=>E.History.restore(+el.dataset.i));
+    body.querySelectorAll("[data-hv]").forEach(b=>b.onclick=()=>V.abrir({nombrar:b.dataset.hv==="nombrar"}));
   }
   return {refresh,renderHist};
 })();
@@ -4869,6 +5142,12 @@ E.Tpl=(()=>{
    edición independiente. Cada página conserva doc+objetos+paleta (todo editable). */
 E.Ediciones=(()=>{
   const LSK="identidad_editor_ediciones_v1", CURK="identidad_editor_edicion_actual_v1";
+  /* La edición en que se está trabajando es de ESTE navegador, no del equipo (2026-12-18). Iba al almacén compartido
+     (CURK): la última pieza que tocaba cualquiera era la que se abría sola en todas las pantallas, y Edison veía
+     abrirse «Fiscalización en territorio» (o, a veces, otra) sin haberla pedido. Ahora vive solo en localStorage. */
+  const MIAK="identidad_editor_edicion_mia_v1";
+  const fijarActual=id=>{ try{ if(id)localStorage.setItem(MIAK,id); else localStorage.removeItem(MIAK); }catch(_){} };
+  const actualGuardada=()=>{ try{ return localStorage.getItem(MIAK); }catch(_){ return null; } };
   const _esc=s=>String(s||"").replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const lista=()=>{ try{return JSON.parse(E.Store.get(LSK))||[]}catch(_){return[]} };
   function guardarLista(a){ return E.Store.set(LSK,JSON.stringify(a)); }
@@ -4889,10 +5168,36 @@ E.Ediciones=(()=>{
      podía emparejarlas y lo que añadía una se DUPLICABA en vez de actualizarse (2026-11-29: un fondo
      llegó a repetirse seis veces). Solo se inventa un id cuando falta o está repetido en la página;
      `nuevosIds` es para duplicar una página, donde sí hacen falta capas nuevas. */
+  /* COLORES CON SU NOMBRE. Un relleno es {type, c1, c2} (fondo del documento, relleno de una forma, trama); `c` es
+     solo de los bordes (stroke.c). Un guion cargó el 29/11 las diez alternativas de Quispillaccta y el 09/12 dos de la
+     Batalla con el relleno en `c`: todo pintor lee `c1`, no halló nada y pintó NEGRO (o transparente en la vista HTML).
+     No se notó mientras Recientes mostraba las miniaturas que hizo el propio guion; al unirlas por tema (2026-12-15) la
+     miniatura la pinta el editor y salieron oscuras. Se corrige al entrar al lienzo y en la lista guardada. */
+  function sanearRelleno(f){
+    if(!f||typeof f!=="object"||f.c==null||f.c1!=null)return false;
+    f.c1=f.c; if(f.c2==null)f.c2=f.c; delete f.c; return true; }
+  function sanearPagina(p){ let n=0; if(!p)return 0;
+    if(p.doc&&sanearRelleno(p.doc.bg))n++;
+    (p.objects||[]).forEach(o=>{ if(!o)return; if(sanearRelleno(o.fill))n++; if(sanearRelleno(o.relleno))n++; });
+    return n; }
+  /* la pasada sobre «Mis ediciones»: lo corregido lleva su marca y viaja (solo esas piezas). Devuelve cuántas. */
+  function sanearColores(){
+    if(actual)sincronizar();
+    const a=lista(), t=Date.now(), ids=[]; let piezas=0, abierta=false;
+    a.forEach(e=>{ if(!e||!Array.isArray(e.paginas))return; let n=0;
+      e.paginas.forEach(p=>{ const k=sanearPagina(p); if(k){ n+=k; p.mod=t; } });
+      if(!n)return; e.mod=t; piezas++; ids.push(e.id);
+      if(actual&&actual.id===e.id){ actual.paginas=deep(e.paginas); actual.mod=t; abierta=true; } });
+    if(!piezas)return 0;
+    guardarLista(a);
+    if(abierta){ cargarPag(actual.paginas[actual.pag]); pintarPaginas(); }
+    ids.forEach((id,i)=>setTimeout(()=>miniEdicion(id),2000+i*1500));   // Recientes, con los colores de verdad
+    return piezas; }
   function cargarPag(p,nuevosIds){
     const vistos=new Set();
     E.State.st.doc=deep(p.doc);
-    E.State.st.objects=deep(p.objects||[]).map(o=>{
+    sanearRelleno(E.State.st.doc.bg);
+    E.State.st.objects=deep(p.objects||[]).map(o=>{ if(o){ sanearRelleno(o.fill); sanearRelleno(o.relleno); }
       let id=nuevosIds?uid():(o.id||uid());
       while(vistos.has(id))id=uid();
       vistos.add(id); return {...o,id};
@@ -4905,12 +5210,16 @@ E.Ediciones=(()=>{
      que vino). Su `mod` dice que ESTA pestaña está en ella: el servidor deja sus campos y, si otra la separó o la borró
      mientras tanto, la conserva (alguien la estaba editando). */
   function sincronizar(){ if(actual&&actual.paginas[actual.pag]) actual.paginas[actual.pag]={...actual.paginas[actual.pag],...snapPag(),mod:Date.now()}; }
-  function persistir(){ if(!actual)return; sincronizar(); actual.fecha=Date.now();
+  function persistir(){ if(!actual)return; clearTimeout(_t); _t=0; sincronizar(); actual.fecha=Date.now();
     const a=lista(), i=a.findIndex(e=>e.id===actual.id);
     if(i>=0)a[i]=actual; else a.unshift(actual);
-    guardarLista(a); E.Store.set(CURK,actual.id);
+    guardarLista(a); fijarActual(actual.id);
     pintarPaginas(); programarMini(); }
   function autosave(){ if(!actual)return; clearTimeout(_t); _t=setTimeout(persistir,700); }
+  /* ¿Hay un cambio que aún no se guardó? Al salir de la pestaña solo se guarda si lo hay. Antes se guardaba siempre, y
+     `persistir` le pone la fecha de ahora: la pieza abierta subía a lo primero de «Recientes» cada vez que alguien
+     cambiaba de pestaña, sin haber tocado nada (2026-12-18). */
+  const pendiente=()=>!!_t;
   /* Miniatura de la edición para «Recientes» de Prensa (2026-11-21): la 1.ª página guardada, 360 px, JPEG, al
      servidor (api/miniatura-edicion). En segundo plano, 4 s después del último guardado y como mucho una cada 15 s
      por edición; si falla (editor solo, sin servidor), no pasa nada. */
@@ -4929,6 +5238,11 @@ E.Ediciones=(()=>{
     actual={id:"e"+Date.now()+"-"+Math.floor(Math.random()*1e4),
       nombre:nombre||("Edición · "+new Date().toLocaleDateString("es-PE")),
       fecha:Date.now(),favorito:false,archivado:false,paginas:[{...(pagina||snapPag()),id:pidNuevo()}],pag:0};
+    /* La base se anota TAMBIÉN aquí, no solo en `abrir()` (2026-12-21). Sin esto quedaba apuntando a la pieza
+       ANTERIOR, `reglaFusion()` dejaba de mandarla (solo la manda si `base.id===actual.id`) y entonces
+       `E.Vivo.aplicar` daba por «nueva aquí» TODA capa local, que es lo que hace cuando no hay base, y la añadía a
+       las que llegan en vez de descartarla: la pieza que estaba abierta se reguardaba con sus capas DUPLICADAS. */
+    anotarBase(actual);
     persistir(); return actual;
   }
   /* ---- fusión por capa: qué sabía ESTA pestaña al abrir ----
@@ -4955,8 +5269,8 @@ E.Ediciones=(()=>{
   /* `pag` (opcional): la página con que abre; sin ella, la última en que se trabajó */
   function abrir(id,pag){ const e=lista().find(x=>x.id===id); if(!e)return false;
     actual=idsDePagina(deep(e)); actual.pag=Math.max(0,Math.min(pag!=null?pag:(actual.pag||0),(actual.paginas.length||1)-1));
-    cargarPag(actual.paginas[actual.pag]); E.History.snap("Edición: "+actual.nombre);
-    E.Store.set(CURK,id); pintarPaginas(); programarMini(); anotarBase(actual);
+    cargarPag(actual.paginas[actual.pag]); E.History.snap("Edición: "+actual.nombre,true);   // abrir no guarda la pieza
+    fijarActual(id); pintarPaginas(); programarMini(); anotarBase(actual);
     toast("Edición abierta: "+actual.nombre); return true; }
   /* Duplicar la EDICIÓN entera es pedir otra pieza a propósito: nace «sin tema» (tema "") para que la regla de un
      tema, una pieza no la vuelva a unir. Para una variante del mismo tema está «Duplicar página». */
@@ -4978,7 +5292,7 @@ E.Ediciones=(()=>{
     if(i>=0){a[i].archivado=!a[i].archivado; a[i].mod=t; if(actual&&actual.id===id){actual.archivado=a[i].archivado; actual.mod=t;} guardarLista(a);} }
   /* borrar deja lápida: el servidor la quita aunque otra pestaña aún la tenga */
   function borrar(id){ E.Store.borrarElemento(LSK,id); guardarLista(lista().filter(x=>x.id!==id));
-    if(actual&&actual.id===id){actual=null; E.Store.remove(CURK); pintarPaginas();} }
+    if(actual&&actual.id===id){actual=null; fijarActual(null); pintarPaginas();} }
   /* el servidor trajo ediciones de otra pestaña: el panel abierto las muestra */
   window.addEventListener("almacen:fusion",ev=>{ if(!ev.detail||ev.detail.clave!==LSK)return;
     try{ if(E.Panels.panelActual()==="edi")E.Panels.paint(); }catch(_){} });
@@ -4997,8 +5311,9 @@ E.Ediciones=(()=>{
        vieja): no depende de que alguien se acuerde.
 
      Por qué así, y no de otra forma:
-     · Las páginas de la pieza que se queda NO cambian de lugar; las que llegan van al final. El servidor empareja las
-       páginas por posición (`fusionar_edicion` de Ruray): mover una pondría las capas de una en otra.
+     · Lo MÁS RECIENTE, PRIMERO (Edison, 2026-12-16): las páginas van de la edición más nueva a la más antigua
+       (`ordenarReciente`). Desde el 2026-12-15 el servidor empareja las páginas por su id, así que moverlas ya no
+       cruza capas.
      · Todo es determinista (qué pieza se queda, el orden, los ids de capa que chocan): dos pestañas que unan a la vez
        escriben lo mismo, y el servidor lo empareja sin duplicar.
      · Las unidas se borran con lápida, y la pieza que queda las recuerda en `unidas`: un enlace viejo (#edicion=<id>
@@ -5051,20 +5366,57 @@ E.Ediciones=(()=>{
         usados.add(id); return {...o,id};
       });
       c.origen=org.id; c.id="pg-"+org.id+"-"+i;
+      if(!(c.reciente>0))c.reciente=_marcaEd(org);          // cuándo se trabajó su edición: manda el orden
       if(!c.nombre)c.nombre=(vari||fechaNombre(org.nombre)||"principal")+(n>1?" · "+(i+1)+"/"+n:"");
       return c; });
     let desde=dest.paginas.length;
     if(ya.length===pags.length&&ya.every((v,k)=>!k||v===ya[k-1]+1)){ desde=ya[0]; dest.paginas.splice(desde,ya.length,...pags); }
+    else if(dest.orden==="manual"){ desde=0; dest.paginas.unshift(...pags); }   // orden a mano: lo que llega, primero
     else dest.paginas.push(...pags);
     dest.unidas=[...new Set([...(dest.unidas||[]),org.id])];
     if(org.favorito)dest.favorito=true;
     return desde;
+  }
+  /* LO MÁS RECIENTE, PRIMERO (Edison, 2026-12-16: «cuando están agrupadas o cuando agrupe manualmente, primero debe
+     estar el más reciente»). En una pieza unida las páginas van por la edición de la que salieron (`origen`), de la más
+     nueva a la más antigua: su id lleva la hora en que nació. Las de una misma edición (un carrusel 1/2, 2/2) conservan
+     su orden, y las propias de la pieza, o agregadas en ella, cuentan como de la pieza. Es determinista y se reaplica en
+     cada pasada, así que una pestaña vieja que guarde el orden de antes se corrige sola. Quien mueve una página a mano
+     deja la pieza en `orden:"manual"` y ya no se reordena; lo que se le una después entra primero.
+     «Más reciente» es la última vez que se trabajó la EDICIÓN de la que salió la página (`reciente`, su fecha o su mod
+     al unirse), no el id: un guion crea una tanda de alternativas en el mismo milisegundo, y por id el orden era al
+     azar («21/11/2026» delante de «VOLANTE FINAL»). Tampoco el `mod` de las capas: cambia al editar, y una página
+     saltaría al primer lugar cada vez que se la toca. Una página agregada dentro de la pieza va junto a la anterior;
+     una pieza sin ninguna marca (unida antes del 2026-12-16) no se reordena por el id, que no es fiable: espera su
+     marca (`fijarReciente`). */
+  /* Reordenar exige que el SERVIDOR ya conozca el id de cada página: con una sola página sin id, Ruray las empareja
+     por posición, y mover la primera mezclaría sus capas con las de otra. Una pieza cargada por guion guarda sus
+     páginas sin id; el editor se lo pone al unir, y la pieza espera en `_esperanIds` hasta que su guardado vuelve
+     confirmado («almacen:guardado» o «almacen:fusion»). Entonces se reordena. */
+  const _marcaEd=e=>Math.max(+(e&&e.fecha)||0,+(e&&e.mod)||0)||_nacio(e||{});
+  /* la pieza nace: sus propias páginas guardan la marca de cuando era una edición suelta */
+  function _marcarPropias(dest,marca){ const m=marca||_marcaEd(dest); (dest.paginas||[]).forEach(p=>{ if(p&&!(p.reciente>0))p.reciente=m; }); }
+  const _esperanIds=new Set();
+  const _sinIds=e=>!!(e&&Array.isArray(e.paginas)&&e.paginas.some(p=>p&&!p.id));
+  function ordenarReciente(e){
+    if(!e||!Array.isArray(e.paginas)||!Array.isArray(e.unidas)||!e.unidas.length||e.orden==="manual")return false;
+    if(!e.paginas.some(p=>p&&p.reciente>0))return false;
+    idsDePagina(e);                                        // el servidor solo respeta el orden si toda página tiene id
+    const propio=_nacio(e); let previa=null;
+    const clave=p=>{ if(p&&p.reciente>0)return previa=+p.reciente;
+      if(p&&!p.origen&&previa!==null)return previa;      // agregada en la pieza: junto a la de antes
+      return previa=(p&&p.origen)?_nacio({id:p.origen}):propio; };
+    const antes=e.paginas.map(p=>p&&p.id).join("|");
+    const orden=e.paginas.map((p,i)=>({p,i,k:clave(p)})).sort((x,y)=>(y.k-x.k)||(x.i-y.i)).map(x=>x.p);
+    if(orden.map(p=>p&&p.id).join("|")===antes)return false;
+    e.paginas=orden; return true;
   }
   /* Aplica la regla a todo «Mis ediciones». Devuelve {id_unida:{id,pag}} (vacío si no había nada que unir). */
   function agruparPorTema(){
     if(actual)sincronizar();
     const a=lista(), grupos=new Map();
     if(actual){ const i=a.findIndex(e=>e.id===actual.id); if(i>=0)a[i]=deep(actual); }
+    const sinIds=new Set(a.filter(_sinIds).map(e=>e.id));     // antes de que unirEn se los ponga
     a.forEach(e=>{ if(!e||e.archivado||!Array.isArray(e.paginas)||!e.paginas.length)return;
       const t=temaDe(e); if(!t)return;
       if(!grupos.has(t))grupos.set(t,[]); grupos.get(t).push(e); });
@@ -5075,25 +5427,59 @@ E.Ediciones=(()=>{
       g.sort((x,y)=>ordenUnion(x,y,t));
       const dest=g[0];
       if(dest.tema!==t){                                   // la pieza del tema nace: sus páginas dicen su variante
+        _marcarPropias(dest);
         const v=varianteDe(dest,t)||fechaNombre(dest.nombre), n=dest.paginas.length;
         dest.paginas.forEach((p,i)=>{ if(p&&!p.nombre)p.nombre=(v||"principal")+(n>1?" · "+(i+1)+"/"+n:""); });
         dest.tema=t; dest.nombre=t; }
       g.slice(1).forEach(o=>{ movidas[o.id]={id:dest.id,pag:unirEn(dest,o)}; });
       dest.mod=t0;
     });
+    /* lo más reciente, primero: en las que se acaban de unir y en las que ya lo estaban */
+    const reordenadas=new Set();
+    a.forEach(e=>{ if(!e||movidas[e.id]||!Array.isArray(e.unidas)||!e.unidas.length)return;
+      if(sinIds.has(e.id)){                                // primero que el servidor guarde sus ids
+        if(_sinIds(e)){ idsDePagina(e); e.mod=t0; reordenadas.add(e.id); }
+        _esperanIds.add(e.id); return; }
+      if(_esperanIds.has(e.id))return;
+      if(ordenarReciente(e)){ e.mod=t0; reordenadas.add(e.id); } });
+    for(const id in movidas){ const d=a.find(e=>e.id===movidas[id].id);
+      const i=d?d.paginas.findIndex(p=>p&&p.origen===id):-1; if(i>=0)movidas[id].pag=i; }
     const unidas=Object.keys(movidas);
-    if(!unidas.length)return movidas;
+    if(!unidas.length&&!reordenadas.size)return movidas;
     unidas.forEach(id=>E.Store.borrarElemento(LSK,id));
     guardarLista(a.filter(e=>!movidas[e.id]));
     if(actual){                                            // la edición abierta sigue abierta, ya dentro de su pieza
       const m=movidas[actual.id], dest=lista().find(e=>e.id===(m?m.id:actual.id));
-      if(dest){ const pag=m?m.pag:actual.pag; actual=deep(dest); actual.pag=Math.min(pag,actual.paginas.length-1);
-        if(m){ cargarPag(actual.paginas[actual.pag]); E.Store.set(CURK,actual.id); }
+      const pid=actual.paginas[actual.pag]&&actual.paginas[actual.pag].id;
+      if(dest){ actual=deep(dest);
+        const i=m?m.pag:actual.paginas.findIndex(p=>p&&p.id===pid);   // la misma página, donde quedó
+        actual.pag=Math.max(0,Math.min(i<0?0:i,actual.paginas.length-1));
+        if(m||i<0){ cargarPag(actual.paginas[actual.pag]); if(m)fijarActual(actual.id); }
         anotarBase(actual); pintarPaginas(); }
     }
+    [...reordenadas].forEach((id,i)=>setTimeout(()=>{ try{ miniEdicion(id); }catch(_){ } },2000+i*1500));   // Recientes muestra la 1.ª
+    if(!unidas.length)return movidas;
     const piezas=new Set(unidas.map(id=>movidas[id].id)).size;
     toast(unidas.length+" edicion"+(unidas.length>1?"es":"")+" del mismo tema "+(unidas.length>1?"pasaron":"pasó")+" a ser página"+(unidas.length>1?"s":"")+" de "+(piezas>1?piezas+" piezas":"su pieza"));
     return movidas;
+  }
+  /* Ajuste a mano de la regla: `marcas` = {id de la edición de origen (o "" para las propias de la pieza): marca}.
+     Pone `reciente` a las páginas que no lo tienen (las unidas antes del 2026-12-16; la marca sale del respaldo de
+     antes de unir) y reordena. Devuelve cuántas páginas marcó. */
+  function fijarReciente(id,marcas){
+    if(actual)sincronizar();
+    const a=lista(), e=a.find(x=>x.id===id); if(!e||!Array.isArray(e.paginas))return 0;
+    const t=Date.now(); let n=0;
+    e.paginas.forEach(p=>{ if(!p||p.reciente>0)return; const m=+(marcas||{})[p.origen||""];
+      if(m>0){ p.reciente=m; p.mod=t; n++; } });
+    if(!n)return 0;
+    idsDePagina(e); if(!_esperanIds.has(e.id))ordenarReciente(e); e.mod=t;
+    guardarLista(a);
+    if(actual&&actual.id===id){ const pid=actual.paginas[actual.pag]&&actual.paginas[actual.pag].id;
+      actual=deep(e); const i=actual.paginas.findIndex(p=>p&&p.id===pid); actual.pag=i<0?0:i;
+      anotarBase(actual); pintarPaginas(); }
+    setTimeout(()=>miniEdicion(id),1500);
+    return n;
   }
   /* un id que ya no está porque se unió a otra pieza: {id, pag} de dónde quedó (o null) */
   function resolver(id){
@@ -5105,13 +5491,18 @@ E.Ediciones=(()=>{
   }
   /* «Unir aquí»: mete la edición `id` en la abierta, como sus páginas (control manual de la regla) */
   function unirAqui(id){
-    if(!actual||id===actual.id)return false; persistir();
+    if(!actual||id===actual.id)return false;
+    const antes=lista().find(e=>e.id===actual.id), marcaDest=antes?_marcaEd(antes):0;   // persistir le pone la hora de ahora
+    persistir();
     const a=lista(), dest=a.find(e=>e.id===actual.id), org=a.find(e=>e.id===id); if(!dest||!org)return false;
+    if(!Array.isArray(dest.unidas)||!dest.unidas.length)_marcarPropias(dest,marcaDest);
     if(typeof dest.tema!=="string"||!dest.tema){ const t=temaDe(dest)||partesNombre(dest.nombre).join(" · ")||dest.nombre;
       const v=varianteDe(dest,t)||fechaNombre(dest.nombre), n=dest.paginas.length;
       dest.paginas.forEach((p,i)=>{ if(p&&!p.nombre)p.nombre=(v||"principal")+(n>1?" · "+(i+1)+"/"+n:""); });
       dest.tema=t; }
-    const pag=unirEn(dest,org); dest.mod=Date.now();
+    const espera=_sinIds(dest)||_esperanIds.has(dest.id);
+    unirEn(dest,org); if(espera)_esperanIds.add(dest.id); else ordenarReciente(dest); dest.mod=Date.now();
+    const pag=Math.max(0,dest.paginas.findIndex(p=>p&&p.origen===org.id));
     E.Store.borrarElemento(LSK,id); guardarLista(a.filter(e=>e.id!==id));
     actual=deep(dest); actual.pag=pag; cargarPag(actual.paginas[pag]); anotarBase(actual);
     E.History.snap("Unida a esta pieza: "+org.nombre); pintarPaginas(); programarMini();
@@ -5133,8 +5524,13 @@ E.Ediciones=(()=>{
     actual.paginas[i]={...actual.paginas[i],nombre:String(nombre||"").trim(),mod:Date.now()}; actual.mod=Date.now(); persistir(); }
   /* lo que llega del servidor (un guion que cargó piezas, otra pestaña) también cumple la regla */
   let _tg=0;
+  const _confirmadas=ids=>{ let n=0; (ids||[]).forEach(id=>{ if(_esperanIds.delete(id))n++; }); return n; };
+  window.addEventListener("almacen:guardado",ev=>{ const d=ev.detail; if(!d||d.clave!==LSK)return;
+    if(_confirmadas(Object.keys(d.marcas||{})))setTimeout(()=>{ try{ agruparPorTema(); }catch(err){ console.warn("editor: reordenar",err); } },300); });
   window.addEventListener("almacen:fusion",ev=>{ if(!ev.detail||ev.detail.clave!==LSK)return;
-    clearTimeout(_tg); _tg=setTimeout(()=>{ try{ agruparPorTema(); }catch(err){ console.warn("editor: unir por tema",err); } },1500); });
+    _confirmadas(ev.detail.ids);
+    clearTimeout(_tg); _tg=setTimeout(()=>{ try{ sanearColores(); }catch(err){ console.warn("editor: colores",err); }
+      try{ agruparPorTema(); }catch(err){ console.warn("editor: unir por tema",err); } },1500); });
 
   /* ---- PÁGINAS / variantes ---- */
   function nuevaPagina(copia){ if(!actual)nueva(); sincronizar();
@@ -5152,6 +5548,7 @@ E.Ediciones=(()=>{
   /* mover la página «de» a la posición «a» (tira de páginas: reordenar un carrusel) */
   function moverPagina(de,a){ if(!actual||de===a||a<0||a>=actual.paginas.length)return; sincronizar();
     const [p]=actual.paginas.splice(de,1); actual.paginas.splice(a,0,p);
+    if(Array.isArray(actual.unidas)&&actual.unidas.length)actual.orden="manual";   // el orden a mano manda sobre el de la regla
     if(actual.pag===de)actual.pag=a; else if(de<actual.pag&&a>=actual.pag)actual.pag--; else if(de>actual.pag&&a<=actual.pag)actual.pag++;
     E.History.snap("Orden de páginas"); persistir(); }
   /* ---- barra de PÁGINAS (flotante, estilo Canva) ---- */
@@ -5175,8 +5572,8 @@ E.Ediciones=(()=>{
     const del=bar.querySelector("#pg-del"); if(del)del.onclick=()=>borrarPagina();
   }
   return {lista,nueva,abrir,duplicar,renombrar,favorito,archivar,borrar,
-    nuevaPagina,irPagina,borrarPagina,moverPagina,persistir,autosave,pintarPaginas,sincronizar,
-    temaDe,agruparPorTema,resolver,unirAqui,separarPagina,nombrarPagina,
+    nuevaPagina,irPagina,borrarPagina,moverPagina,persistir,autosave,pendiente,actualGuardada,pintarPaginas,sincronizar,
+    temaDe,agruparPorTema,resolver,unirAqui,separarPagina,nombrarPagina,sanearColores,sanearPagina,fijarReciente,
     anotarBase,reglaFusion,apuntarCapasBorradas,
     get base(){return base;},
     get actual(){return actual;}, set actual(v){actual=v;}, snapPag};
@@ -5237,6 +5634,8 @@ E.Vivo=(()=>{
     const pid=act.paginas[act.pag]&&act.paginas[act.pag].id;
     let i=pid?(ed.paginas||[]).findIndex(p=>p&&p.id===pid):-1;
     if(i<0)i=Math.min(act.pag||0,((ed.paginas||[]).length||1)-1);
+    /* lo que guardó otra pestaña (una abierta antes de la corrección) entra con los rellenos en `c1` (sanearPagina) */
+    (ed.paginas||[]).forEach(p=>{ try{ E.Ediciones.sanearPagina(p); }catch(_){ } });
     const rem=(ed.paginas||[])[i];
     if(!rem||!Array.isArray(rem.objects))return false;
     act.paginas=deep(ed.paginas); act.pag=i; act.nombre=ed.nombre||act.nombre; act.mod=ed.mod;
@@ -5413,6 +5812,7 @@ E.Export=(()=>{
     ctx.globalCompositeOperation=(!o.blend||o.blend==="normal")?"source-over":o.blend;
     ctx.translate((o.x+o.w/2)*s,(o.y+o.h/2)*s);
     ctx.rotate((o.rot||0)*Math.PI/180);
+    if(o.flipX||o.flipY)ctx.scale(o.flipX?-1:1,o.flipY?-1:1);   // voltear: sobre el centro, después del giro
     ctx.translate(-o.w/2*s,-o.h/2*s);
     if(o.type==="text"&&Arco.activo(o)){ Arco.pintar(ctx,o,s); ctx.restore(); return; }
     if(o.type==="text"){
@@ -5439,7 +5839,9 @@ E.Export=(()=>{
       /* Con el dibujo por letra, TODO se pinta letra a letra —relieve, filos y cara— con los
          avances del navegador: si el filo se repartiera de otro modo que la cara, no encajarían. */
       const av=(E.Titular&&E.Titular.porLetra(o))?E.Titular.posiciones(o):null;
-      const porLetra=cb=>av.forEach(P=>cb(P.ch,P.x*s,lineaBase(size,o.lh,A,D,P.linea),P.w*s,A,D));
+      /* o._escribir: cuántas letras se ven (la animación «Escribir»); cada una en su lugar definitivo, sin reacomodar */
+      const VER=o._escribir==null?Infinity:o._escribir;
+      const porLetra=cb=>av.forEach((P,k)=>{ if(k<VER)cb(P.ch,P.x*s,lineaBase(size,o.lh,A,D,P.linea),P.w*s,A,D); });
       const dibujar=(cx,relleno,opt)=>{
         opt=typeof opt==="string"?{cara:opt!=="contorno",trazo:opt!=="cara"&&o.outline&&o.outline.w>0?{w:o.outline.w,color:o.outline.color}:null}
                                  :(opt||{cara:true,trazo:o.outline&&o.outline.w>0?{w:o.outline.w,color:o.outline.color}:null});
@@ -5450,11 +5852,20 @@ E.Export=(()=>{
             if(filo){cx.lineWidth=opt.trazo.w*2*s;cx.strokeStyle=opt.trazo.color;cx.lineJoin="round";cx.strokeText(ch,x,y);}
             if(cara){cx.fillStyle=relleno; cx.fillText(ch,x,y);} });
           return; }
+        let quedan=VER;
         lines.forEach((ln,i)=>{
+          if(quedan<=0)return;
           const lw=ctx.measureText(ln).width;
           let x=0; if(o.align==="center")x=(o.w*s-lw)/2; if(o.align==="right")x=o.w*s-lw;
           const y=lineaBase(size,o.lh,A,D,i);
           const pal=ln.split(" ");
+          if(quedan<ln.length){   // a medio escribir: lo escrito, en el lugar que tendrá la línea entera
+            const vis=ln.slice(0,quedan); quedan=0;
+            if(filo){cx.lineWidth=opt.trazo.w*2*s;cx.strokeStyle=opt.trazo.color;cx.lineJoin="round";cx.strokeText(vis,x,y);}
+            if(cara){cx.fillStyle=relleno; cx.fillText(vis,x,y);}
+            return;
+          }
+          quedan-=ln.length+1;
           if(o.align==="justify"&&!lines.fin.has(i)&&pal.length>1&&lw<o.w*s){
             /* Justificado: el espacio que sobra en la línea se reparte entre las palabras; la última línea
                de cada párrafo queda a la izquierda, como en la página impresa. */
@@ -5480,6 +5891,12 @@ E.Export=(()=>{
     }
     if(o.type==="shape"){
       const w=o.w*s,h=o.h*s,sw=o.stroke.w*s;
+      if(o.shape==="trazo"){
+        if(o.shadow&&o.shadow.on){ctx.shadowColor=o.shadow.color;ctx.shadowBlur=o.shadow.blur*s;
+          ctx.shadowOffsetX=o.shadow.x*s;ctx.shadowOffsetY=o.shadow.y*s;}
+        ctx.strokeStyle=o.stroke.c; ctx.lineWidth=sw; ctx.lineCap="round"; ctx.lineJoin="round";
+        ctx.stroke(new Path2D(trazoD(o,w,h))); ctx.restore(); return;
+      }
       if(o.shape==="path"){
         ctx.save(); ctx.scale(w/100,h/100);
         const p2=new Path2D(o.d);
@@ -5634,91 +6051,145 @@ E.Export=(()=>{
         <div class="f-row"><label>Formato</label><select id="x-fmt">
           <option value="png">PNG</option><option value="jpg">JPG</option><option value="webp">WebP</option>
           <option value="pdf">PDF (pantalla; una página por hoja)</option>
-          <option value="svg">SVG (navegador)</option><option value="svg-ink">SVG editable (Inkscape)</option></select></div>
+          <option value="svg">SVG (navegador)</option><option value="svg-ink">SVG editable (Inkscape)</option>
+          ${E.Avz&&E.Avz.animar?`<option value="mp4">MP4 (video, con sus animaciones)</option><option value="gif">GIF animado</option>`:""}</select></div>
         <div class="f-row"><label>Resolución</label><select id="x-scale">
           <option value="1">1× (${st.doc.w}px)</option><option value="2" selected>2× (nítido)</option>
           <option value="3">3× (grande)</option><option value="4">4× (muy grande)</option><option value="0.5">0.5×</option></select></div>
         <div class="f-row"><label>Calidad</label><input type="range" id="x-q" min="50" max="100" value="92" style="flex:1"></div>
         <div class="f-row"><label>Transparente</label><input type="checkbox" id="x-tr"></div>
-        <p class="note">Para WhatsApp, redes y web. PNG/WebP admiten fondo transparente.</p>
+        <p class="note" id="x-nota">Para WhatsApp, redes y web. PNG/WebP admiten fondo transparente.</p>
       </div>
       <div id="pane-prn" style="display:none">
         <div class="f-row"><label>Formato</label><select id="p-fmt">
-          <option value="pdf">PDF (listo p/ imprenta)</option><option value="png">PNG 300 dpi</option></select></div>
+          <option value="pdf">PDF (listo para imprenta)</option>${window.Empaquetar&&Empaquetar.aCmyk?`<option value="tiff">TIFF CMYK 300 ppp</option>`:""}
+          <option value="png">PNG 300 ppp (RGB)</option></select></div>
+        ${window.Empaquetar&&Empaquetar.aCmyk?`<div class="f-row"><label>Color</label><select id="p-color">
+          <option value="couche">CMYK · papel couché o brillante (FOGRA39)</option>
+          <option value="mate">CMYK · papel bond, mate u offset (FOGRA47)</option>
+          <option value="rgb">RGB (impresora digital o láser)</option></select></div>
+        <div class="f-row" id="p-k-fila"><label>Texto negro</label><label class="x-cmyk-k"><input type="checkbox" id="p-k" checked> en una sola tinta (K), nítido</label></div>
+        <div class="x-papel" id="p-prueba" aria-live="polite"></div>`:""}
         <div class="f-row"><label>Tamaño final</label><select id="p-size">
           <option value="90">Tarjeta 90 mm (estándar)</option>
           <option value="85">Tarjeta 85 mm (ISO)</option>
           <option value="148">A6 / postal 148 mm</option>
           <option value="210">A4 210 mm</option><option value="216">Carta 216 mm</option>
           <option value="0">Personalizado…</option></select></div>
-        <div class="f-row"><label>Ancho (mm)</label><input type="number" id="p-w" value="90" style="width:80px" disabled>
-          <label style="width:auto">Alto</label><span id="p-h" style="font-weight:700"></span></div>
+        <div class="f-row"><label>Ancho (mm)</label><input type="number" id="p-mm" value="90" style="width:80px" disabled>
+          <label style="width:auto">Alto</label><span id="p-alto" style="font-weight:700"></span></div>
         <div class="f-row"><label>Sangrado (mm)</label><input type="number" id="p-bleed" value="3" min="0" step="0.5" style="width:80px">
           <label style="width:auto">Marcas de corte</label><input type="checkbox" id="p-marks" checked></div>
         <p class="note" id="p-info"></p>
-        <p class="note">El sangrado extiende los bordes del arte para el corte. El PDF sale a tamaño físico exacto. <b>Color:</b> el navegador exporta en RGB; para CMYK con perfil ICC pasa el PNG por <code>preprensa.py</code> (ver README).</p>
+        <p class="note" id="p-nota">El sangrado extiende los bordes del arte para el corte. El PDF sale a tamaño físico exacto, con la zona de corte y la de sangrado marcadas para el taller.</p>
       </div>
       <div class="f-mini" style="grid-template-columns:1fr 1fr;margin-top:12px">
         <button class="mini-btn" id="x-cancel">Cancelar</button>
         <button class="mini-btn" id="x-go" style="background:var(--ui-acc2);color:var(--est-texto-sobre-acento);border:none">Exportar</button></div>
-      ${E.Banco.fototeca()?`<button class="mini-btn" id="x-ft" style="width:100%;margin-top:8px" title="La pieza queda en la Fototeca del sistema, álbum «Piezas de prensa»">Guardar en la Fototeca</button>`:""}`;
+      <div class="f-mini" id="x-fila-red" style="grid-template-columns:${E.Banco.fototeca()?"1fr 1fr":"1fr"};margin-top:8px">
+        <button class="mini-btn" id="x-co" title="Elegir la red: la pieza queda en la Mediateca con su etiqueta">Compartir</button>
+        ${E.Banco.fototeca()?`<button class="mini-btn" id="x-ft" title="La pieza queda en la Mediateca">Guardar en la Mediateca</button>`:""}</div>`;
     let modo="scr";
     const upd=()=>{
-      const W=+$("#p-w").value||90, hmm=Math.round(W*ratio*10)/10;
+      const W=+$("#p-mm").value||90, hmm=Math.round(W*ratio*10)/10;
       const scale=Math.max(1,Math.ceil(W/25.4*300/st.doc.w));
       const dpi=Math.round(st.doc.w*scale/(W/25.4));
-      $("#p-h").textContent=hmm+" mm";
+      $("#p-alto").textContent=hmm+" mm";
       $("#p-info").innerHTML=`Resultante: <b>${st.doc.w*scale}×${st.doc.h*scale}px</b> → <b>${dpi} dpi</b> ${dpi>=300?"✓":"bajo 300"} · documento con sangrado: ${(W+2*(+$("#p-bleed").value||0)).toFixed(0)}×${(hmm+2*(+$("#p-bleed").value||0)).toFixed(0)} mm`;
     };
     const setTab=t=>{ modo=t;
       $("#pane-scr").style.display=t==="scr"?"":"none"; $("#pane-prn").style.display=t==="prn"?"":"none";
+      $("#x-fila-red").style.display=t==="prn"?"none":"";
       $("#tab-scr").style.background=t==="scr"?"var(--ui-acc)":""; $("#tab-scr").style.color=t==="scr"?"var(--est-texto-sobre-acento)":"";
       $("#tab-prn").style.background=t==="prn"?"var(--ui-acc)":""; $("#tab-prn").style.color=t==="prn"?"var(--est-texto-sobre-acento)":"";
       if(t==="prn")upd();
     };
     $("#tab-scr").onclick=()=>setTab("scr"); $("#tab-prn").onclick=()=>setTab("prn");
-    $("#p-size").onchange=e=>{ const v=+e.target.value; const inp=$("#p-w");
+    /* MP4 y GIF: la nota dice cuánto dura y de qué tamaño sale (lo calcula la animación) */
+    const notaFmt=()=>{ const f=$("#x-fmt").value, video=f==="mp4"||f==="gif";
+      $("#x-tr").closest(".f-row").style.display=video?"none":""; $("#x-q").closest(".f-row").style.display=f==="gif"?"none":"";
+      $("#x-nota").textContent=video?E.Avz.animar.notaExportar(f,+$("#x-scale").value||1,todas())
+        :"Para WhatsApp, redes y web. PNG/WebP admiten fondo transparente."; };
+    $("#x-fmt").onchange=notaFmt; $("#x-scale").onchange=notaFmt; if($("#x-pag"))$("#x-pag").addEventListener("change",()=>notaFmt());
+    $("#p-size").onchange=e=>{ const v=+e.target.value; const inp=$("#p-mm");
       if(v){ inp.value=v; inp.disabled=true; } else { inp.disabled=false; inp.focus(); } upd(); };
-    $("#p-w").oninput=upd; $("#p-bleed").oninput=upd;
+    $("#p-mm").oninput=upd; $("#p-bleed").oninput=upd;
+    /* imprenta en CMYK: el papel, el texto en una sola tinta y la vista de cómo sale en ese papel */
+    let pruebaVez=0;
+    const prueba=async()=>{ const caja=$("#p-prueba"); if(!caja)return;
+      const fmt=$("#p-fmt").value, col=$("#p-color"), rgbOk=fmt!=="tiff";
+      col.disabled=fmt==="png"; [...col.options].forEach(o=>{ if(o.value==="rgb")o.disabled=!rgbOk; });
+      if(fmt==="png")col.value="rgb"; else if(!rgbOk&&col.value==="rgb")col.value="couche";
+      const papel=col.value, cmyk=papel!=="rgb";
+      $("#p-k-fila").style.display=cmyk?"":"none";
+      $("#p-nota").textContent=cmyk?`Sale en CMYK con el perfil ${Empaquetar.papeles()[papel].info}, el mismo de preprensa.py, y el PDF marca la zona de corte y la de sangrado para el taller.`
+        :"Sale en RGB: para una impresora digital o láser. Para una imprenta offset, elige un papel CMYK.";
+      if(!cmyk){ caja.innerHTML=""; return; }
+      const vez=++pruebaVez; caja.innerHTML=`<span class="x-papel__nota">Calculando cómo sale en papel…</span>`;
+      try{ const r=await E.Avz.pruebaPapel(papel); if(vez!==pruebaVez)return;
+        const pct=Math.round(r.cambia*100);
+        caja.innerHTML=`<figure><figcaption>En pantalla</figcaption></figure><figure><figcaption>En papel</figcaption></figure>
+          <span class="x-papel__nota">${pct<1?"Los colores de la pieza se imprimen casi iguales.":`Al imprimir, ${pct} % de la pieza cambia a la vista: los colores muy vivos de pantalla (verdes, azules, fucsias) se apagan en tinta.`}</span>`;
+        const [f1,f2]=caja.querySelectorAll("figure"); f1.prepend(r.pantalla); f2.prepend(r.papel);
+      }catch(err){ if(vez===pruebaVez)caja.innerHTML=""; console.error(err); } };
+    if($("#p-color")){ $("#p-color").onchange=prueba; $("#p-fmt").addEventListener("change",prueba); $("#tab-prn").addEventListener("click",prueba); }
     setTab("scr");
     if(st.doc.mm&&st.doc.mm.w){ $("#p-size").value=[...$("#p-size").options].some(o=>+o.value===st.doc.mm.w)?String(st.doc.mm.w):"0";
-      $("#p-w").value=st.doc.mm.w; $("#p-w").disabled=$("#p-size").value!=="0"; }   // diseño creado en mm (A4, carta…)
+      $("#p-mm").value=st.doc.mm.w; $("#p-mm").disabled=$("#p-size").value!=="0"; }   // diseño creado en mm (A4, carta…)
     const todas=()=>!!($("#x-pag")&&$("#x-pag").value==="todas"&&E.Avz);
     $("#x-cancel").onclick=()=>$("#modal-bg").style.display="none";
+    /* La pieza como imagen: una página, o todas (carrusel). Un video o un documento se comparte como JPG. */
+    async function paginasImagen(alAvanzar){
+      const fmt=$("#x-fmt").value, ext=fmt==="png"||fmt==="webp"?fmt:"jpg", mime=ext==="jpg"?"image/jpeg":"image/"+ext, q=$("#x-q").value/100;
+      const lista=todas()?E.Avz.paginas():[null], esc=+$("#x-scale").value||1, out=[], base=nombre();
+      const ed=E.Ediciones&&E.Ediciones.actual;
+      for(let k=0;k<lista.length;k++){
+        if(alAvanzar)alAvanzar(k,lista.length);
+        const cv=lista[k]?await E.Avz.renderPagina(lista[k],{scale:esc}):await renderCanvas({scale:esc,transparent:false});
+        const imgs=(lista[k]?lista[k].objects:E.State.st.objects).filter(o=>o.type==="image");
+        out.push({dataURL:cv.toDataURL(mime,q),
+          archivo:new File([await new Promise(r=>cv.toBlob(r,mime,q))],base+(lista.length>1?"_"+String(k+1).padStart(2,"0"):"")+"."+ext,{type:mime}),
+          origenes:[...new Set(imgs.flatMap(o=>[o.origen,o.mejora&&o.mejora.original]).filter(u=>u&&!String(u).startsWith("data:")))],
+          fotos:[...new Set(imgs.map(o=>((o.name||"").match(/^(?:Fototeca|Mediateca) \/.*\(n\.º (\d+)\)/)||[])[1]).filter(Boolean).map(Number))],
+          titulo:((ed&&ed.nombre)||("Pieza · "+new Date().toLocaleDateString("es-PE")))+(lista.length>1?` · pág. ${k+1}`:"")});
+      }
+      return out;
+    }
+    /* Integrado (Qillqa): la pieza renderizada va a la Mediateca con el nombre de la edición y las fotos de origen que se
+       reconozcan (URL del banco o «n.º N»); `compartida` es la red en que se acaba de compartir y queda como etiqueta. */
+    async function aLaMediateca(piezas,compartida=""){
+      let nuevas=0;
+      for(const {titulo,dataURL,origenes,fotos} of piezas){
+        const r=await fetch("api/fototeca-pieza",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({titulo,dataURL,origenes,fotos,compartida})});
+        const d=await r.json().catch(()=>({}));
+        if(!r.ok||!d.ok)throw new Error(d.error||d.detail||("HTTP "+r.status));
+        if(d.nueva!==false)nuevas++;
+      }
+      return nuevas;
+    }
+    $("#x-co").onclick=()=>{ const lista=paginasImagen();   // se preparan mientras se elige la red
+      EstudioCompartir.abrir({que:todas()?`las ${nPag} páginas`:"la pieza",archivos:lista.then(l=>l.map(x=>x.archivo)),alElegir:async red=>{
+        if(E.Banco.fototeca()){ await aLaMediateca(await lista,red); toast(`En la Mediateca con la etiqueta ${EstudioCompartir.nombre(red)} ✓`); }
+        $("#modal-bg").style.display="none"; }}); };
     if($("#x-ft"))$("#x-ft").onclick=async()=>{
-      /* Integrado (Qillqa): la pieza renderizada va a la Fototeca con el nombre de la
-         edición y las fotos de origen que se reconozcan (URL del banco o «n.º N»). */
       const b=$("#x-ft"); b.disabled=true; b.textContent="Guardando…";
       try{
-        const fmt=$("#x-fmt").value, mime=fmt==="jpg"?"image/jpeg":fmt==="webp"?"image/webp":"image/png";
-        /* una página, o todas (carrusel): cada página es una pieza de la Fototeca */
-        const lista=todas()?E.Avz.paginas():[null];
-        const ed=E.Ediciones&&E.Ediciones.actual;
-        let nuevas=0;
-        for(let k=0;k<lista.length;k++){
-          if(lista.length>1)b.textContent=`Guardando ${k+1}/${lista.length}…`;
-          const esc=+$("#x-scale").value||1;
-          const cv=lista[k]?await E.Avz.renderPagina(lista[k],{scale:esc}):await renderCanvas({scale:esc,transparent:false});
-          const imgs=(lista[k]?lista[k].objects:E.State.st.objects).filter(o=>o.type==="image");
-          const origenes=[...new Set(imgs.flatMap(o=>[o.origen,o.mejora&&o.mejora.original]).filter(u=>u&&!String(u).startsWith("data:")))];
-          const fotos=[...new Set(imgs.map(o=>((o.name||"").match(/^(?:Fototeca|Mediateca) \/.*\(n\.º (\d+)\)/)||[])[1]).filter(Boolean).map(Number))];
-          const titulo=((ed&&ed.nombre)||("Pieza · "+new Date().toLocaleDateString("es-PE")))+(lista.length>1?` · pág. ${k+1}`:"");
-          const r=await fetch("api/fototeca-pieza",{method:"POST",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({titulo,dataURL:cv.toDataURL(mime,$("#x-q").value/100),origenes,fotos})});
-          const d=await r.json().catch(()=>({}));
-          if(!r.ok||!d.ok)throw new Error(d.error||d.detail||("HTTP "+r.status));
-          if(d.nueva!==false)nuevas++;
-        }
-        toast(lista.length>1?`${lista.length} páginas en la Fototeca (Piezas de prensa; ${nuevas} nuevas) ✓`
-          :(nuevas?"Guardada en la Fototeca (Piezas de prensa) ✓":"Ya estaba en la Fototeca ✓"));
+        const lista=await paginasImagen((k,n)=>{ if(n>1)b.textContent=`Preparando ${k+1}/${n}…`; });
+        const nuevas=await aLaMediateca(lista);
+        toast(lista.length>1?`${lista.length} páginas en la Mediateca (${nuevas} nuevas) ✓`:(nuevas?"Guardada en la Mediateca ✓":"Ya estaba en la Mediateca ✓"));
         $("#modal-bg").style.display="none";
-      }catch(err){ toast("No se pudo guardar en la Fototeca: "+err.message); b.disabled=false; b.textContent="Guardar en la Fototeca"; }
+      }catch(err){ toast("No se pudo guardar en la Mediateca: "+err.message); b.disabled=false; b.textContent="Guardar en la Mediateca"; }
     };
     $("#x-go").onclick=async()=>{
       const name=nombre();
       try{
         if(modo==="scr"){
           const fmt=$("#x-fmt").value, scale=+$("#x-scale").value, q=$("#x-q").value/100, tr=$("#x-tr").checked;
+          if(fmt==="mp4"||fmt==="gif"){
+            const ok=await E.Avz.animar.exportar({fmt,escala:scale,calidad:q,todas:todas(),nombre:name,boton:$("#x-go")});
+            if(ok)$("#modal-bg").style.display="none";
+            return;
+          }
           if(E.Avz&&(fmt==="pdf"||(todas()&&fmt!=="svg"))){
             $("#x-go").disabled=true; $("#x-go").textContent="Exportando…";
             try{ await E.Avz.exportarPaginas({fmt,scale,q,tr,todas:todas(),nombre:name}); }
@@ -5731,8 +6202,12 @@ E.Export=(()=>{
             const mime=fmt==="jpg"?"image/jpeg":fmt==="webp"?"image/webp":"image/png";
             dl(cv.toDataURL(mime,q),`${name}.${fmt}`); }
         } else { /* imprenta */
-          const fmt=$("#p-fmt").value, Wmm=+$("#p-w").value||90, bleedMm=+$("#p-bleed").value||0, marksOn=$("#p-marks").checked;
-          if(todas()){ await E.Avz.imprimirPaginas({fmt,Wmm,bleedMm,marksOn,nombre:name}); toast("Exportado ✓"); $("#modal-bg").style.display="none"; return; }
+          const fmt=$("#p-fmt").value, Wmm=+$("#p-mm").value||90, bleedMm=+$("#p-bleed").value||0, marksOn=$("#p-marks").checked;
+          if(E.Avz&&E.Avz.imprimirPaginas&&$("#p-color")){ const boton=$("#x-go"); boton.disabled=true; boton.textContent="Preparando…";
+            try{ await E.Avz.imprimirPaginas({fmt,Wmm,bleedMm,marksOn,nombre:name,todas:todas(),color:$("#p-color").value,soloNegro:$("#p-k").checked}); }
+            finally{ boton.disabled=false; boton.textContent="Exportar"; }
+            toast("Exportado ✓"); $("#modal-bg").style.display="none"; return; }
+          if(todas()){ await E.Avz.imprimirPaginas({fmt,Wmm,bleedMm,marksOn,nombre:name,color:"rgb"}); toast("Exportado ✓"); $("#modal-bg").style.display="none"; return; }
           const scale=Math.max(1,Math.ceil(Wmm/25.4*300/st.doc.w));
           const pxMm=st.doc.w/Wmm;                       // px de documento por mm
           const bleedD=bleedMm*pxMm, marksD=marksOn?3*pxMm:0;   // marcas de 3 mm
@@ -5772,7 +6247,51 @@ E.Export=(()=>{
     objects.forEach(o=>{ if(!o.hidden) drawObj(ctx,o,scale,imgs); });
     return cv;
   }
-  return {openModal,renderCanvas,renderEstado};
+  /* ---- fotogramas de una pieza animada (2026-12-18). Lo que mueve la animación (editor-avanzado.js, Animar) no toca
+     el pintor: cada elemento se dibuja con este mismo drawObj, envuelto en un desplazamiento, una escala, un giro, un
+     recorte o un desenfoque, y con su transparencia multiplicada. Así el video y el GIF son el PNG en movimiento. */
+  async function prepararFotogramas(objects){
+    await Fuentes.asegurar(objects); if(E.Titular&&E.Titular.precargar)await E.Titular.precargar(objects);
+    const fl=[]; objects.forEach(o=>{ if(o.type==="text")
+      fl.push(document.fonts.load(`${o.italic?"italic ":""}${o.weight} 16px '${o.font}'`),...Rico.fuentes(o).map(f=>document.fonts.load(f))); });
+    try{ await Promise.all(fl); await document.fonts.ready; }catch(_){}
+    const imgs={};
+    await Promise.all(objects.filter(o=>o.type==="image"&&o.src).map(async o=>{ const im=await foto(o.src); if(im)imgs[o.id]=im; }));
+    return imgs;
+  }
+  /* ajuste(o) → null (como está), false (no se ve) o {a, dx, dy, k, rot, cx, cy, recorte:[x,y,w,h], desenfoque, letras}
+     en px del documento; cx, cy: el centro sobre el que escala y gira (el de su grupo, si lo tiene). */
+  const FILTRO=(()=>{ try{ const c=document.createElement("canvas").getContext("2d"); return "filter" in c; }catch(_){ return false; } })();
+  function pintarFotograma(ctx,doc,objects,scale,imgs,ajuste,{fondo=true}={}){
+    const W=ctx.canvas.width, H=ctx.canvas.height;
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.globalCompositeOperation="source-over"; ctx.clearRect(0,0,W,H);
+    if(fondo){
+      if(doc.bg&&doc.bg.type!=="none"){ let fill=doc.bg.c1;
+        if(doc.bg.type==="gradient"){ const g=ctx.createLinearGradient(...lineaGradiente(W,H,doc.bg.angle));
+          g.addColorStop(0,doc.bg.c1); g.addColorStop(1,doc.bg.c2); fill=g; }
+        ctx.fillStyle=fill; ctx.fillRect(0,0,W,H); }
+      else { ctx.fillStyle=T("fondos.blanco"); ctx.fillRect(0,0,W,H); }   // un video no tiene transparencia
+    }
+    objects.forEach(o=>{ if(o.hidden)return;
+      const m=ajuste?ajuste(o):null;
+      if(m===false)return;
+      if(!m){ drawObj(ctx,o,scale,imgs); return; }
+      const a=m.a==null?1:m.a; if(a<=0.002)return;
+      ctx.save();
+      if(m.recorte){ const [rx,ry,rw,rh]=m.recorte; ctx.beginPath(); ctx.rect(rx*scale,ry*scale,rw*scale,rh*scale); ctx.clip(); }
+      if(m.desenfoque>0.05&&FILTRO)ctx.filter=`blur(${(m.desenfoque*scale).toFixed(2)}px)`;
+      const cx=(m.cx==null?o.x+o.w/2:m.cx)*scale, cy=(m.cy==null?o.y+(o.h||0)/2:m.cy)*scale;
+      ctx.translate(cx+(m.dx||0)*scale,cy+(m.dy||0)*scale);
+      if(m.rot)ctx.rotate(m.rot*Math.PI/180);
+      if(m.k!=null&&m.k!==1)ctx.scale(m.k,m.k);
+      ctx.translate(-cx,-cy);
+      const o2=(a<1||m.letras!=null)?{...o,opacity:(o.opacity??1)*a,...(m.letras!=null?{_escribir:m.letras}:{})}:o;
+      drawObj(ctx,o2,scale,imgs);
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+  return {openModal,renderCanvas,renderEstado,prepararFotogramas,pintarFotograma,filtro:FILTRO};
 })();
 
 /* ===================== SVG EDITABLE (puente web → Inkscape) =====================
@@ -5852,6 +6371,7 @@ E.SvgEditable=(()=>{
   function comunes(o,extraTransform){
     const cx=o.x+o.w/2, cy=o.y+o.h/2, tr=[];
     if(o.rot)tr.push(`rotate(${n(o.rot)} ${n(cx)} ${n(cy)})`);
+    if(o.flipX||o.flipY)tr.push(`matrix(${o.flipX?-1:1} 0 0 ${o.flipY?-1:1} ${o.flipX?n(2*cx):0} ${o.flipY?n(2*cy):0})`);
     if(extraTransform)tr.push(extraTransform);
     return `id="obj-${esc(o.id)}" identidad:obj="${esc(o.id)}" identidad:tipo="${o.type}" inkscape:label="${esc(o.name||o.type)}"`+
       (tr.length?` transform="${tr.join(" ")}"`:"")+
@@ -6005,6 +6525,8 @@ E.SvgEditable=(()=>{
       return `<g ${at}><line style="fill:none;${pintura(ctx,o.stroke.c,"stroke")};stroke-width:${n(s2)};stroke-linecap:round" x1="${n(x)}" y1="${n(cy)}" x2="${n(x+w-ah*1.2)}" y2="${n(cy)}"/>`+
         `<polygon style="${pintura(ctx,o.stroke.c,"fill")};stroke:none" points="${n(x+w)},${n(cy)} ${n(x+w-ah*1.6)},${n(cy-ah)} ${n(x+w-ah*1.6)},${n(cy+ah)}"/></g>`;
     }
+    if(o.shape==="trazo")
+      return `<path ${conEstilo(at,`fill:none;${pintura(ctx,o.stroke.c,"stroke")};stroke-width:${n(sw)};stroke-linecap:round;stroke-linejoin:round`)} d="${trazoD(o,w,h,x,y)}"/>`;
     if(o.shape==="path"){
       /* Trazado de biblioteca en 0..100 estirado a la caja (preserveAspectRatio none). */
       const swP=sw>0?sw*100/Math.max(w,h):0;
@@ -6423,7 +6945,7 @@ E.SvgImport=(()=>{
     /* formas: la caja local del original llevada a la actual, por las dos matrices */
     /* etiquetas con las que Inkscape puede guardar la misma forma: una elipse de ejes iguales
        escalada pasa a <circle> (comprobado en la interfaz), y la herramienta de arcos usa <path sodipodi:type="arc"> */
-    const tagOk={rect:["rect"],ellipse:["ellipse","circle","arc"],triangle:["polygon"],star:["polygon"],line:["line"],arrow:["g"],path:["path","g"]}[o.shape];
+    const tagOk={rect:["rect"],ellipse:["ellipse","circle","arc"],triangle:["polygon"],star:["polygon"],line:["line"],arrow:["g"],path:["path","g"],trazo:["path"]}[o.shape];
     const tagC=cur.tagName.toLowerCase(), tipoC=tagC==="path"&&cur.getAttributeNS(NS_SOD,"type")==="arc"?"arc":tagC;
     if(tagOk&&!tagOk.includes(tipoC))return null;
     const bR=medir(ref,()=>ref.getBBox()), bC=medir(cur,()=>cur.getBBox());
@@ -6610,7 +7132,7 @@ E.Keys=(()=>{
     else if(mod&&k==="0"){e.preventDefault();E.View.fit();}
     else if(k==="delete"||k==="backspace"){ if(st.sel.length){E.State.remove(st.sel);E.History.snap("Eliminar");}}
     else if(k==="escape"){
-      const menu=document.getElementById("savemenu")||document.getElementById("ctxrevelar");
+      const menu=document.getElementById("savemenu")||document.getElementById("ac-menu");
       if(menu){ menu.remove(); }
       else if(st.sel.length){ E.State.setSel([]); }
       else if(st.objects.length){
@@ -6694,7 +7216,41 @@ E.Marcos=(()=>{
     ["facebook_1200x630",1200,630],["estado_1080x1920",1080,1920]];
   const fmtCercano=(W,H)=>{const r=W/H;
     return FMTS.reduce((m,f)=>Math.abs(f[1]/f[2]-r)<Math.abs(m[1]/m[2]-r)?f:m)[0];};
-  async function aData(url){ try{ return await E.Banco.fuenteADataURL(url); }catch(_){ return null; } }
+  /* Las piezas de los marcos (lema, logo institucional, obelisco, busto, arte) se pedían por rutas del banco
+     de antes (banco/_recursos/…, logo/isotipo/…); desde que el banco es la Mediateca esas rutas dan 404 y el
+     marco salía sin ellas. Si la ruta no trae una imagen, se busca en la Marca de la Mediateca el activo cuyo
+     título termina con el nombre del archivo («lema-solo-el-pueblo-oscuro» → «ilustraciones lema solo el
+     pueblo oscuro»); el busto, por la palabra «busto». Una respuesta que no es imagen nunca entra a la pieza. */
+  const _norma=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"")
+    .replace(/\.[a-z0-9]{2,4}$/,"").replace(/[-_\s]+/g," ").trim();
+  const _deMarca=()=>E.Banco.items().filter(i=>i.mediateca&&i.mediateca.ambito==="marca");
+  const _png=i=>/\.png$/i.test(i.url||i.src||"");
+  function marcaPorNombre(ruta){
+    const base=_norma(String(ruta).split("/").pop()), t=i=>_norma(i.mediateca.titulo);
+    const c=_deMarca().filter(i=>t(i)===base||t(i).endsWith(" "+base))
+      .sort((a,b)=>t(a).length-t(b).length||_png(b)-_png(a));
+    if(c.length)return c[0].url||c[0].src;
+    return /busto/.test(base)?marcaPor("retrato",[/oficial.*busto|busto.*oficial/,/busto/]):null;
+  }
+  /* El primer activo de la Marca (categoría de la Mediateca) cuyo título cumple la primera prueba que alguno cumpla. */
+  function marcaPor(cat,pruebas){
+    const it=_deMarca().filter(i=>i.mediateca.categoria===cat&&_png(i));
+    for(const re of pruebas){ const i=it.find(x=>re.test(_norma(x.mediateca.titulo))); if(i)return i.url||i.src; }
+    return null;
+  }
+  async function aData(url){
+    if(!url)return null;
+    if(String(url).startsWith("data:"))return url;
+    for(const u of [url, marcaPorNombre(url)]){
+      if(!u)continue;
+      if(u.startsWith("data:"))return u;
+      try{ const r=await fetch(u,{cache:"no-store"}); if(!r.ok)continue;
+        const b=await r.blob(); if(!/^image\//.test(b.type))continue;
+        return await new Promise((ok,err)=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=err;fr.readAsDataURL(b);});
+      }catch(_){}
+    }
+    return null;
+  }
   /* Roles de la COMBINACIÓN activa (pestaña Colores): el marco se construye con
      ellos, así el recoloreo por paletas lo alcanza igual que a las plantillas. */
   const rolesActivos=()=>{ const st=E.State.st;
@@ -6943,7 +7499,169 @@ E.Marcos=(()=>{
     return {m,g,zona:zona2,yz:yz2,xD,anchoD,split,off,claro,oscuro};
   }
 
+  /* ===== CON BUSTO (2026-12-16): ejecutivo, veladura y diagonal =====
+     Los mismos tres de identidad-visual (plantillas/marco_foto_video/estilos_busto.py), aquí como capas: la
+     foto manda (el pie no pasa del 14 % del alto), una sola firma con el nombre de pila y el apellido en dos
+     colores (Anton) y el cargo espaciado (Inter), el lema como sello pequeño y el busto en una esquina. El vino
+     y el q'illu son tonos FIJOS de la marca (pedido así): no siguen la paleta. El busto y el lema salen de la
+     Marca de la Mediateca: el retrato cuyo título dice «busto» y el logo «sello consigna» (o el que diga «lema»).
+     Las medidas están en px de una pieza de 1080 de lado corto (u). */
+  const VINO=T("puka.800"), PUKA7=T("puka.700"), QILLU3=T("qillu.300"), BLANCO=T("fondos.blanco"),
+        TINTA_B=T("neutral.900"), LINEA_B=T("neutral.200");
+  const PILA_B=QILLU3;   // el nombre de pila sobre el vino (veladura y diagonal); el apellido va en blanco
+  const uDe=(W,H)=>Math.min(W,H)/1080*(H/W>1.6?1.18:1);
+  const angosto=(W,H)=>W<=H?[0.82,0.80]:[1,1];       // busto y lema, algo menores en cuadrados y altos
+  async function fuentesBusto(){
+    try{ await Promise.all([document.fonts.load('400 40px "Anton"'),document.fonts.load('600 20px "Inter"')]); }catch(_){}
+  }
+  function medir(t,px,fam,peso,ls){
+    _mctx.font=`${peso} ${px}px "${fam}"`; const s=String(t);
+    return _mctx.measureText(s).width+(ls||0)*[...s].length;
+  }
+  /* Dónde va la caja de un texto para que su línea base (o el alto de sus mayúsculas) caiga en y. */
+  function margenSup(px,fam,peso,lh){
+    _mctx.font=`${peso} ${px}px "${fam}"`; const m=_mctx.measureText("HÁg");
+    const A=m.fontBoundingBoxAscent||px*.9, D=m.fontBoundingBoxDescent||px*.25;
+    return {A, medio:(lh*px-(A+D))/2};
+  }
+  async function imagenDe(url){
+    const src=url&&await aData(url); if(!src)return null;
+    return await new Promise(ok=>{const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>ok(null); im.src=src;});
+  }
+  const _cajas=new WeakMap();
+  function cajaTinta(im){                              // lo que tiene tinta (alfa) del insumo
+    if(_cajas.has(im))return _cajas.get(im);
+    const c=document.createElement("canvas"); c.width=im.width; c.height=im.height;
+    const g=c.getContext("2d",{willReadFrequently:true}); g.drawImage(im,0,0);
+    const d=g.getImageData(0,0,c.width,c.height).data; let x0=c.width,y0=c.height,x1=-1,y1=-1;
+    for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++) if(d[(y*c.width+x)*4+3]>8){
+      if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+    const b=x1<0?{x:0,y:0,w:im.width,h:im.height}:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
+    _cajas.set(im,b); return b;
+  }
+  const anchoA=(im,h)=>{ const b=cajaTinta(im); return h*b.w/b.h; };
+  /* El insumo recortado a su tinta, al alto h (px de la pieza) y al doble de resolución como mucho;
+     op.color lo vuelve de un solo tono (el lema en negro o en blanco), op.sombra (alfa) le pone sombra. */
+  function lamina(im,h,op={}){
+    const b=cajaTinta(im), w=h*b.w/b.h, esc=Math.min(2,b.h/h);
+    const pw=Math.max(1,Math.round(w*esc)), ph=Math.max(1,Math.round(h*esc)), pad=op.sombra?Math.round(ph*.05):0;
+    const c=document.createElement("canvas"); c.width=pw+2*pad; c.height=ph+pad; const g=c.getContext("2d");
+    if(op.color){ const t=document.createElement("canvas"); t.width=pw; t.height=ph; const tg=t.getContext("2d");
+      tg.drawImage(im,b.x,b.y,b.w,b.h,0,0,pw,ph); tg.globalCompositeOperation="source-in";
+      tg.fillStyle=op.color; tg.fillRect(0,0,pw,ph); g.drawImage(t,pad,pad); }
+    else{ if(op.sombra){ g.shadowColor=`rgba(0,0,0,${op.sombra})`; g.shadowBlur=pad*.9;
+        g.shadowOffsetX=pad*.4; g.shadowOffsetY=pad*.25; }
+      g.drawImage(im,b.x,b.y,b.w,b.h,pad,pad,pw,ph); }
+    const k=h/ph;
+    return {src:c.toDataURL("image/png"), w:Math.round(c.width*k), h:Math.round(c.height*k), pad:pad*k, ancho:w};
+  }
+  /* Velo de color que va de a0 a a1 (alfa) de arriba abajo, con curva. Pintado a la mitad: es un degradado. */
+  function velo(nombre,W,h,hex,a0,a1,curva,y){
+    const cw=Math.max(2,Math.round(W/2)), ch=Math.max(2,Math.round(h/2));
+    const c=document.createElement("canvas"); c.width=cw; c.height=ch; const g=c.getContext("2d"), p=_rgb(hex);
+    for(let i=0;i<ch;i++){ const a=a0+(a1-a0)*Math.pow(i/(ch-1),curva);
+      g.fillStyle=`rgba(${p[0]},${p[1]},${p[2]},${a.toFixed(4)})`; g.fillRect(0,i,cw,1); }
+    return NEW.image({name:nombre,src:c.toDataURL("image/png"),x:0,y:Math.round(y),w:W,h:Math.round(h),radius:0,mask:"none"});
+  }
+  const bustoDeMarca=()=>imagenDe(marcaPor("retrato",[/oficial.*busto|busto.*oficial/,/busto/]));
+  const lemaDeMarca=()=>imagenDe(marcaPor("logo",[/sello.*consigna|consigna.*sello/,/lema/,/consigna/]));
+  /* El busto apoyado en el borde de abajo, a x del borde (izquierdo o derecho). Devuelve {x, w} sin la sombra. */
+  function ponerBusto(o,im,W,H,h,x,derecha,alfa){
+    if(!im)return {x,w:0};
+    const L=lamina(im,h,{sombra:alfa}), bx=derecha?W-x-L.ancho:x;
+    o.push(NEW.image({name:"Marco · busto",src:L.src,x:Math.round(bx-L.pad),y:Math.round(H-L.h),w:L.w,h:L.h,radius:0,mask:"none"}));
+    return {x:bx,w:L.ancho};
+  }
+  function ponerLema(o,im,h,color,x,y,opacidad){
+    const L=lamina(im,h,{color});
+    o.push(NEW.image({name:"Marco · lema",src:L.src,x:Math.round(x),y:Math.round(y),w:L.w,h:L.h,radius:0,mask:"none",
+      opacity:opacidad==null?1:opacidad}));
+  }
+  /* Factor (≤ 1) para que nombre y cargo quepan en el ancho disponible. */
+  function encaje(disp,pxN,pxC){
+    const w=Math.max(medir(NOM().trim(),pxN,"Anton",400,0), medir(ROL(),pxC,"Inter",600,pxC*.19));
+    return Math.min(1,disp/Math.max(1,w));
+  }
+  /* Nombre en Anton con la línea base en yb (pila y apellido en dos colores) y el cargo en Inter debajo,
+     a «hueco» de la línea base. Devuelve el ancho del bloque. */
+  function firmaDos(o,x,yb,pxN,pxC,cPila,cApe,cCargo,opCargo,hueco){
+    const nom=NOM().trim(), i=nom.lastIndexOf(" "), pila=i>0?nom.slice(0,i):"", ape=i>0?nom.slice(i+1):nom;
+    const mN=margenSup(pxN,"Anton",400,1), yN=Math.round(yb-mN.A-mN.medio);
+    const opN={font:"Anton",weight:400,ls:0,lh:1,h:Math.round(pxN),upper:true};
+    let xa=x;
+    if(pila){ const wp=medir(pila+" ",pxN,"Anton",400,0);
+      o.push(txt("Marco · nombre",pila,Math.round(pxN),cPila,Math.round(x),yN,Math.ceil(wp)+6,opN)); xa=x+wp; }
+    const wa=medir(ape,pxN,"Anton",400,0);
+    o.push(txt("Marco · apellido",ape,Math.round(pxN),cApe,Math.round(xa),yN,Math.ceil(wa)+6,opN));
+    const ls=+(pxC*.19).toFixed(2), rol=ROL(), mC=margenSup(pxC,"Inter",600,1.2);
+    const wc=medir(rol,pxC,"Inter",600,ls);
+    o.push(txt("Marco · cargo",rol,Math.round(pxC),cCargo,Math.round(x),Math.round(yb+hueco-mC.medio),Math.ceil(wc)+6,
+      {font:"Inter",weight:600,ls,lh:1.2,h:Math.round(pxC*1.2),upper:true,opacity:opCargo}));
+    return Math.max(xa+wa-x,wc);
+  }
+  const veladura=(n,d,cPila)=>({n,d,grupo:"Con busto",
+      async make(o,W,H){ await fuentesBusto();
+        const u=uDe(W,H), [fb,fl]=angosto(W,H), M=52*u, apilado=fb<1;
+        const [bi,le]=await Promise.all([bustoDeMarca(),lemaDeMarca()]);
+        o.push(velo("Marco · veladura",W,470*u,VINO,0,238/255,1.8,H-470*u));
+        const b=ponerBusto(o,bi,W,H,400*u*fb,M-18*u,true,.35);
+        const yb=H-90*u, tope=b.w?b.x-24*u:W-M;
+        const reserva=le&&!apilado?anchoA(le,80*u)+70*u:0;
+        const k=encaje(tope-M-reserva,68*u,19*u), yTick=yb-(104-28*(1-k))*u;
+        o.push(NEW.shape({name:"Marco · regla",x:Math.round(M),y:Math.round(yTick),w:Math.round(48*u),h:Math.max(2,Math.round(5*u)),fill:F(cPila)}));
+        const w=firmaDos(o,M,yb,68*u*k,19*u*k,cPila,BLANCO,BLANCO,.9,17*u*k);
+        if(le&&apilado){ const hL=80*u*fl; ponerLema(o,le,hL,BLANCO,M,yTick-26*u-hL,.95); }
+        else if(le){ const hL=80*u*Math.min(1,k+.15), lx=M+w+70*u;
+          o.push(NEW.shape({name:"Marco · divisor",x:Math.round(lx-36*u),y:Math.round(yb-66*u),w:Math.max(1,Math.round(u)),
+            h:Math.round(100*u),fill:F(BLANCO),opacity:.43}));
+          ponerLema(o,le,hL,BLANCO,lx,yb-16*u-hL*.52,.95); } }});
+  const diagonal=(n,d,cPila)=>({n,d,grupo:"Con busto",
+      async make(o,W,H){ await fuentesBusto();
+        const u=uDe(W,H), [fb,fl]=angosto(W,H), M=48*u, izq=168*u, der=124*u, off=6*u;
+        const [bi,le]=await Promise.all([bustoDeMarca(),lemaDeMarca()]);
+        o.push(velo("Marco · sombra",W,96*u,"#000000",0,55/255,1.6,H-izq-76*u));
+        // filete blanco y bloque, en una caja que va de lo más alto del filete al pie
+        const y0=H-izq-off, hc=izq+off, pY=Y=>((Y-y0)/hc*100).toFixed(3);
+        const yI=H-izq, yD=H-der;
+        o.push(NEW.shape({name:"Marco · filete",shape:"path",x:0,y:Math.round(y0),w:W,h:Math.round(hc),
+          d:`M0 ${pY(yI-off)} L100 ${pY(yD-off)} L100 ${pY(yD)} L0 ${pY(yI)} Z`,fill:F(BLANCO),stroke:{c:"#000",w:0}}));
+        o.push(NEW.shape({name:"Marco · bloque",shape:"path",x:0,y:Math.round(y0),w:W,h:Math.round(hc),
+          d:`M0 ${pY(yI)} L100 ${pY(yD)} L100 100 L0 100 Z`,
+          fill:{type:"gradient",c1:PUKA7,c2:VINO,angle:180},stroke:{c:"#000",w:0}}));
+        const b=ponerBusto(o,bi,W,H,366*u*fb,M-18*u,false,.43);
+        const x=b.x+b.w+(b.w?26*u:0), hL=72*u*fl, reserva=le?anchoA(le,hL)+56*u:0;
+        const k=encaje(W-M-reserva-x,57*u,17*u);
+        firmaDos(o,x,H-(66+6*(1-k))*u,57*u*k,17*u*k,cPila,BLANCO,BLANCO,.89,15*u*k);
+        if(le)ponerLema(o,le,hL,BLANCO,W-M-anchoA(le,hL),H-hL-30*u,.95); }});
+  const BUSTO={
+    ejecutivo:{n:"Ejecutivo",d:"banda blanca con filete vino, busto a la izquierda, lema en negro",grupo:"Con busto",
+      async make(o,W,H){ await fuentesBusto();
+        const u=uDe(W,H), [fb,fl]=angosto(W,H), banda=Math.round(146*u), y0=H-banda, M=48*u;
+        const [bi,le]=await Promise.all([bustoDeMarca(),lemaDeMarca()]);
+        o.push(velo("Marco · sombra",W,84*u,"#000000",0,60/255,1.6,y0-84*u));
+        o.push(NEW.shape({name:"Marco · banda",x:0,y:y0,w:W,h:banda,fill:F(BLANCO)}));
+        o.push(NEW.shape({name:"Marco · filete",x:0,y:y0,w:W,h:Math.max(2,Math.round(4*u)),fill:F(VINO)}));
+        const b=ponerBusto(o,bi,W,H,366*u*fb,M-14*u,false,.43);
+        const x=b.x+b.w+(b.w?24*u:0), hL=76*u*fl, reserva=le?anchoA(le,hL)+64*u:0;
+        const k=encaje(W-M-reserva-x,59*u,18*u);
+        firmaDos(o,x,y0+(82-20*(1-k))*u,59*u*k,18*u*k,VINO,TINTA_B,TINTA_B,.78,15*u*k);
+        if(le){ const lx=W-M-anchoA(le,hL);
+          o.push(NEW.shape({name:"Marco · divisor",x:Math.round(lx-32*u),y:Math.round(y0+36*u),w:Math.max(1,Math.round(u)),
+            h:Math.round(banda-68*u),fill:F(LINEA_B)}));
+          ponerLema(o,le,hL,TINTA_B,lx,y0+(banda-hL)/2+2*u); } }},
+    /* Una colección: el nombre de pila en amarillo, rosa vino, arena o blanco (Edison, 2026-12-16: «tomo esas
+       alternativas para tener una colección de marcos»); el apellido siempre en blanco. */
+    veladura:veladura("Veladura vino · amarillo","sin banda: un velo vino sube sobre la foto, busto a la derecha",PILA_B),
+    veladura_rosa:veladura("Veladura vino · rosa","el nombre en rosa vino claro: todo en la familia del vino",T("puka.200")),
+    veladura_arena:veladura("Veladura vino · arena","el nombre en un blanco cálido, apenas distinto del apellido",T("neutral.200")),
+    veladura_blanca:veladura("Veladura vino · blanco","el nombre todo en blanco",BLANCO),
+    diagonal:diagonal("Diagonal vino · amarillo","bloque vino en diagonal con filete blanco, busto a la izquierda",PILA_B),
+    diagonal_rosa:diagonal("Diagonal vino · rosa","el nombre en rosa vino claro: todo en la familia del vino",T("puka.200")),
+    diagonal_arena:diagonal("Diagonal vino · arena","el nombre en un blanco cálido, apenas distinto del apellido",T("neutral.200")),
+    diagonal_blanca:diagonal("Diagonal vino · blanco","el nombre todo en blanco",BLANCO),
+  };
   const ESTILOS={
+    ...BUSTO,
     institucional:{n:"Institucional · Insignia",d:"dos zonas con diagonal, edificio + lema + nombre",sup:"clara",grupo:"Institucional",
       async make(o,W,H,B,R){ await firmaInstPro(o,W,H,Math.round(B*1.22),R,{diag:Math.round(B*.38)}); }},
     inst_clasico:{n:"Institucional · Clásico",d:"sobrio: dos zonas rectas (sin diagonal)",sup:"clara",grupo:"Institucional",
@@ -7125,7 +7843,7 @@ E.Marcos=(()=>{
     const GRUPO_DEF={tinta:"Firma sobria",claro:"Firma sobria",
       chumpi:"Andino / textil",quinua:"Andino / textil",ondas:"Andino / textil",puntos:"Andino / textil",
       esquinas:"Geométrico",borde:"Geométrico",degradado:"Geométrico"};
-    const ORDEN=["Institucional","Firma sobria","Andino / textil","Geométrico","Otros"];
+    const ORDEN=["Con busto","Institucional","Firma sobria","Andino / textil","Geométrico","Otros"];
     const grupos={};
     Object.entries(ESTILOS).forEach(([k,e])=>{ const gr=e.grupo||GRUPO_DEF[k]||"Otros";
       (grupos[gr]=grupos[gr]||[]).push([k,e]); });
@@ -7437,36 +8155,20 @@ E.Lote=(()=>{
   return {abrir};
 })();
 
-/* ---- clic derecho sobre una FOTO → revelarla en el editor de medios ---- */
-document.addEventListener("contextmenu",ev=>{
-  const sel=E.State.selObjs?E.State.selObjs():[];
-  if(sel.length!==1||sel[0].type!=="image"||!sel[0].src)return;
-  ev.preventDefault();
-  const prev=document.getElementById("ctxrevelar"); if(prev)prev.remove();
-  const m=document.createElement("div"); m.id="ctxrevelar";
-  m.style.cssText=`position:fixed;left:${ev.clientX}px;top:${ev.clientY}px;z-index:200;
-    background:var(--est-sup-3);border:1px solid var(--est-borde-control);border-radius:var(--est-radio);padding:4px;
-    box-shadow:var(--est-sombra-menu)`;
-  m.innerHTML=`<button style="display:block;background:none;border:0;color:var(--est-texto);
-    padding:8px 10px;border-radius:var(--est-radio-sm);cursor:pointer;font:400 13px var(--est-fuente)">
-    Revelar esta foto en Medios (brillo, color, recorte…)</button>`;
-  document.body.appendChild(m);
-  m.querySelector("button").onclick=async()=>{
-    m.remove();
-    const o=sel[0];
-    try{
-      if(!E.Banco.activo())throw new Error("Necesita el servidor (./abrir-editor.sh)");
-      let url=o.src;
-      if(url.startsWith("data:")){
-        const r=await E.Banco.subir((o.name||"foto").replace(/[^\wáéíóúñ.-]+/gi,"_")+".png",url);
-        url=r.url||r.archivo; if(!url)throw new Error("El banco no devolvió la ruta");
-      }
-      window.open("media.html?imagen="+encodeURIComponent(url),"_blank");
-    }catch(e){ toast("No se pudo abrir en Medios: "+e.message); }
-  };
-  const close=e2=>{ if(!m.contains(e2.target)){ m.remove(); document.removeEventListener("mousedown",close); } };
-  setTimeout(()=>document.addEventListener("mousedown",close),0);
-});
+/* ---- revelar una FOTO en el editor de medios (brillo, color, recorte). Lo ofrece el menú de acciones
+   (clic derecho, editor-acciones.js), que es quien atiende el clic derecho sobre el lienzo. ---- */
+E.revelarEnMedios=async function(o){
+  if(!o||o.type!=="image"||!o.src)return;
+  try{
+    if(!E.Banco.activo())throw new Error("Necesita el servidor (./abrir-editor.sh)");
+    let url=o.src;
+    if(url.startsWith("data:")){
+      const r=await E.Banco.subir((o.name||"foto").replace(/[^\wáéíóúñ.-]+/gi,"_")+".png",url);
+      url=r.url||r.archivo; if(!url)throw new Error("El banco no devolvió la ruta");
+    }
+    window.open("media.html?imagen="+encodeURIComponent(url),"_blank");
+  }catch(e){ toast("No se pudo abrir en Medios: "+e.message); }
+};
 
 /* ============================ ARRANQUE ========================= */
 E.Panels.paint();
@@ -7485,12 +8187,14 @@ window.addEventListener("focus",()=>{ if(E.Banco.activo())E.Banco.cargar().then(
   await cargarTextosPerfil();   // {{titular}}, {{region}}… de las plantillas, del perfil (antes de abrir ninguna)
   await E.Store.boot();
   /* un tema, una pieza: se aplica antes de abrir nada, así lo que se abre ya es la pieza entera */
+  try{ E.Ediciones.sanearColores(); }catch(err){ console.warn("editor: colores",err); }
   try{ E.Ediciones.agruparPorTema(); }catch(err){ console.warn("editor: unir por tema",err); }
   Fuentes.iniciar();
   /* Vaciar lo pendiente al SALIR (cerrar pestaña, refrescar o cambiar de app):
      captura el estado vivo del lienzo y lo envía de una vez. Sin esto, el
      autoguardado con debounce podía perder el último cambio si salías rápido. */
-  const _flush=()=>{ try{ E.Ediciones&&E.Ediciones.persistir&&E.Ediciones.persistir(); }catch(_){}
+  const _flush=()=>{ try{ const Ed=E.Ediciones, escribiendo=E.Input&&E.Input.editing&&E.Input.editing();
+      if(Ed&&Ed.actual&&(Ed.pendiente()||escribiendo))Ed.persistir(); }catch(_){}
     E.Store.flush(); };
   window.addEventListener("pagehide",_flush);
   window.addEventListener("beforeunload",_flush);
@@ -7514,7 +8218,7 @@ window.addEventListener("focus",()=>{ if(E.Banco.activo())E.Banco.cargar().then(
        reciente de «Mis ediciones»; solo sin ninguna, predeterminada o 1.ª plantilla como edición nueva.
        Antes, sin la edición actual, se creaba otra «Fiscalización en territorio» en cada apertura: el
        almacén es de todo el equipo y llegó a tener 9 copias iguales (2026-11-21). */
-    const _cur=E.Ediciones.resolver(E.Store.get("identidad_editor_edicion_actual_v1")), _curId=_cur&&_cur.id;
+    const _cur=E.Ediciones.resolver(E.Ediciones.actualGuardada()), _curId=_cur&&_cur.id;
     const _ed=_curId && E.Ediciones.lista().find(e=>e.id===_curId);
     const _marcaEd=e=>Math.max(+e.mod||0,+e.fecha||0);
     const _ultima=_ed?null:E.Ediciones.lista().filter(e=>!e.archivado).sort((a,b)=>_marcaEd(b)-_marcaEd(a))[0];
@@ -7545,5 +8249,6 @@ toast("Editor de piezas listo: 27 plantillas · combinaciones de color · banco 
 <script src="qr.js"></script><!-- codificador QR local (elemento «Código QR») -->
 <script src="empaquetar.js"></script><!-- ZIP y PDF de varias páginas (exportar todas) -->
 <script src="editor-avanzado.js"></script><!-- E.Avz: inicio, elementos, marca, recorte, páginas, tamaño mágico -->
+<script src="editor-acciones.js"></script><!-- E.Acciones: menú contextual, barra flotante, buscador (Ctrl+K) y reemplazar (Ctrl+F) -->
 </body>
 </html>

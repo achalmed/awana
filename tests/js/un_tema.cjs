@@ -43,7 +43,9 @@ const porNombre = (lista, n) => lista.find(e => e.nombre === n);
 
   // Se abre el editor con la regla: todo el mismo tema pasa a ser una pieza.
   const B = pestana(); await B.Store.boot();
-  salida.movidas = B.Ediciones.agruparPorTema(); await espera(700);
+  salida.movidas = B.Ediciones.agruparPorTema();
+  salida.antes_de_confirmar = resumen(B.Ediciones.lista().find(e => e.nombre === "Batalla de Ayacucho · 202 años"));
+  await espera(2500);   // las piezas del guion no tenían ids de página: se reordenan cuando el servidor los guardó
   let srv = await servidor();
   salida.nombres = srv.map(e => e.nombre).sort();
   salida.batalla = resumen(porNombre(srv, "Batalla de Ayacucho · 202 años"));
@@ -93,6 +95,53 @@ const porNombre = (lista, n) => lista.find(e => e.nombre === n);
   const F = pestana(); await F.Store.boot(); F.Ediciones.agruparPorTema(); await espera(700);
   srv = await servidor();
   salida.huanta_con_nueva = resumen(porNombre(srv, "Saludo · 121 años de Huanta"));
+
+  // «Unir aquí» con una edición MÁS NUEVA que la abierta: lo más reciente queda primero, y se abre en esa página.
+  const viejaSuelta = edicion("Comunicado · lluvias en Huanta · 01/12/2026", ["c1"], { tema: "" });
+  const nuevaSuelta = edicion("Comunicado · lluvias en Huanta · actualizado · 02/12/2026", ["c2"], { tema: "" });
+  P.Store.set(LSK, JSON.stringify([...P.Ediciones.lista(), viejaSuelta, nuevaSuelta])); await espera(700);
+  const U = pestana(); await U.Store.boot(); U.Ediciones.abrir(viejaSuelta.id, 0);
+  U.Ediciones.unirAqui(nuevaSuelta.id); await espera(2500);   // sin ids de página en el servidor: espera su guardado
+  salida.unir_aqui_pag = U.Ediciones.actual.pag;
+  srv = await servidor();
+  salida.unir_aqui = resumen(srv.find(e => e.id === viejaSuelta.id));
+
+  // Orden a mano: la regla lo respeta, y lo que se une después entra primero.
+  const hu = porNombre(srv, "Saludo · 121 años de Huanta").id;
+  const M = pestana(); await M.Store.boot(); M.Ediciones.abrir(hu, 0);
+  M.Ediciones.moverPagina(0, 3); await espera(700);         // la «versión 4» (la más nueva) pasa al final
+  M.Ediciones.agruparPorTema(); await espera(700);
+  srv = await servidor();
+  salida.huanta_manual = resumen(porNombre(srv, "Saludo · 121 años de Huanta"));
+  const v5 = edicion("Saludo · 121 años de Huanta · versión 5 · 25/11/2026", ["h5"]);
+  P.Store.set(LSK, JSON.stringify([...(await servidor()), v5])); await espera(700);
+  const N = pestana(); await N.Store.boot(); N.Ediciones.agruparPorTema(); await espera(700);
+  srv = await servidor();
+  salida.huanta_manual_con_nueva = resumen(porNombre(srv, "Saludo · 121 años de Huanta"));
+
+  // Una tanda de un guion: ids del mismo milisegundo. Manda cuándo se trabajó cada una, no el id.
+  const tanda = ["A", "B", "C"].map((v, i) => ({ ...edicion("Pronunciamiento · carrusel · " + v + " · 21/11/2026", ["t" + v]),
+    id: "e179527323923" + i }));
+  tanda[0].fecha = tanda[0].mod = 1795273239000;   // A: 10:00
+  tanda[1].fecha = tanda[1].mod = 1795278639000;   // B: 11:30, la última que se trabajó
+  tanda[2].fecha = tanda[2].mod = 1795277439000;   // C: 11:10
+  P.Store.set(LSK, JSON.stringify([...(await servidor()), ...tanda])); await espera(700);
+  const T = pestana(); await T.Store.boot(); T.Ediciones.agruparPorTema(); await espera(2500);
+  srv = await servidor();
+  salida.tanda = resumen(porNombre(srv, "Pronunciamiento · carrusel"));
+
+  // Ajuste a mano: una pieza unida antes de que las páginas guardaran su marca recibe la del respaldo.
+  const vieja_unida = { ...edicion("Viejo · tema · 01/11/2026", ["v0"]), tema: "Viejo · tema", nombre: "Viejo · tema",
+    unidas: ["eo1", "eo2"] };
+  vieja_unida.paginas = [
+    { id: "pg-a", nombre: "propia", doc: {}, objects: [{ id: "v0" }] },
+    { id: "pg-b", nombre: "o1", origen: "eo1", doc: {}, objects: [{ id: "v1" }] },
+    { id: "pg-c", nombre: "o2", origen: "eo2", doc: {}, objects: [{ id: "v2" }] }];
+  P.Store.set(LSK, JSON.stringify([...(await servidor()), vieja_unida])); await espera(700);
+  const V = pestana(); await V.Store.boot();
+  salida.fijadas = V.Ediciones.fijarReciente(vieja_unida.id, { "": 3000, eo1: 1000, eo2: 2000 }); await espera(1500);
+  srv = await servidor();
+  salida.vieja_unida = resumen(srv.find(e => e.id === vieja_unida.id));
 
   console.log(JSON.stringify(salida));
   process.exit(0);

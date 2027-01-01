@@ -25,16 +25,18 @@ from tiqsi.puertos import Usuario, usuario_actual
 from awana.modelos import PiezaPrensa
 from awana import piezas as svc
 from awana.db import obtener_sesion_awana
-from ruray.comun import COMUNES, Editor, crear_router
+from ruray.comun import COMUNES, FONDO, VERSIONES, Editor, crear_router
 
 PAGINAS = Path(__file__).resolve().parents[1] / "paginas"
 
 EDITOR = Editor(
     id="piezas", nombre="Editor de piezas", prefijo="/api/piezas/editor", inicio="editor.html",
-    paginas=("editor.html", "editor-avanzado.css", "editor-avanzado.js", "empaquetar.js", "qr.js", "imgbank.js",
-             "estudio-tema.css", "estudio-iconos.js", "estudio-movil.js", "estudio-anfitrion.js", "estudio-banco.js",
+    paginas=("editor.html", "editor-avanzado.css", "editor-avanzado.js", "editor-acciones.js", "empaquetar.js", "qr.js", "imgbank.js",
+             "estudio-tema.css", "estudio-iconos.js", "estudio-movil.js", "estudio-anfitrion.js", "estudio-banco.js", "estudio-compartir.js",
              "fuentes-google.json"),   # catálogo de Google Fonts del selector de fuentes (generado)
-    rutas=COMUNES | {"GET api/imagenes", "POST api/imagenes", "POST api/mejorar-foto", "POST api/fototeca-pieza"},
+    # VERSIONES (2026-12-18): el historial de versiones de una pieza, guardado aparte del almacén.
+    # FONDO (2026-12-19): «Quitar el fondo» con IA, la máscara de figura de una foto (sin el modelo, 503).
+    rutas=COMUNES | VERSIONES | FONDO | {"GET api/imagenes", "POST api/imagenes", "POST api/mejorar-foto", "POST api/fototeca-pieza"},
     carpeta=PAGINAS,
 )
 

@@ -1,10 +1,11 @@
 // tests/js/editor_en_node.cjs — el E.Store y el E.Ediciones REALES de paginas/editor.html, como «pestañas» de Node.
 // Cada pestaña es un contexto aislado (con su localStorage) que habla con un servidor del estudio de verdad. Lo usan
-// dos_pestanas.cjs, un_tema.cjs y guardado_por_edicion.cjs.
+// dos_pestanas.cjs, un_tema.cjs, guardado_por_edicion.cjs y deshacer.cjs.
+// `opciones.historia`: además el E.History REAL (deshacer y rehacer guardan); sin él, un `snap` que no hace nada.
 "use strict";
 const fs = require("fs"), vm = require("vm");
 
-module.exports = function editorEnNode(html_ruta, base) {
+module.exports = function editorEnNode(html_ruta, base, opciones = {}) {
   const html = fs.readFileSync(html_ruta, "utf8");
   function trozo(inicio, fin) {
     const a = html.indexOf(inicio), b = html.indexOf(fin, a);
@@ -13,18 +14,19 @@ module.exports = function editorEnNode(html_ruta, base) {
   }
   const STORE = trozo("E.Store=(()=>{", "\nE.State=");
   const EDICIONES = trozo("E.Ediciones=(()=>{", "\n/* Partir de una PLANTILLA");
+  const HISTORIA = opciones.historia ? trozo("E.History=(()=>{", "\n/* ============================ RENDER") : "";
 
   // Lo mínimo del resto del editor que E.Ediciones toca (estado, vista, historia, paneles, la barra de páginas).
   const STUBS = `const E={};
 E.State={st:{doc:{w:1080,h:1080},objects:[],pal:"p",palVar:0,palRoles:null},setSel(){}};
 E.View={applyDocSize(){},fit(){}}; E.Render={all(){}}; E.History={snap(){}};
-E.Panels={pintadas:0,panelActual:()=>"edi",paint(){E.Panels.pintadas++;}};
+E.Panels={pintadas:0,panelActual:()=>"edi",paint(){E.Panels.pintadas++;},syncDocSel(){}};
 E.Tpl={brand:[{name:"El Dato · 1,000"}],mine:()=>[]};`;
 
   // `ls`: el localStorage de otra pestaña del MISMO navegador (se comparte). `cuota`: el navegador rechaza los valores
   // más largos que eso, como Chrome con sus ~5 MB (la lista de ediciones del despacho pesa decenas de MB).
   // `red`: lo que la prueba quiere ver o torcer de la red de ESTA pestaña:
-  //   red.posts   se llena con {bytes, estado, vuelta} de cada POST al almacén
+  //   red.posts   se llena con {bytes, estado, vuelta, claves} de cada POST al almacén
   //   red.caida   true = el servidor no responde (fetch falla)
   //   red.vieja   true = el servidor es de antes del guardado parcial: ni dice su tope ni entiende `parcial`
   function pestana(ls = new Map(), cuota = Infinity, red = {}) {
@@ -49,7 +51,9 @@ E.Tpl={brand:[{name:"El Dato · 1,000"}],mine:()=>[]};`;
       const r = await fetch(url, o);
       if (esPost && url.pathname.endsWith("api/almacen")) {
         const texto = await r.clone().text();
-        red.posts.push({ bytes: Buffer.byteLength(o.body), estado: r.status, vuelta: Buffer.byteLength(texto) });
+        let claves = [];
+        try { claves = Object.keys(JSON.parse(o.body).claves || {}); } catch (_) { }
+        red.posts.push({ bytes: Buffer.byteLength(o.body), estado: r.status, vuelta: Buffer.byteLength(texto), claves });
       }
       if (red.vieja && !esPost && url.pathname.endsWith("api/almacen")) {
         const j = await r.json(); delete j.tope_mb;
@@ -71,9 +75,10 @@ E.Tpl={brand:[{name:"El Dato · 1,000"}],mine:()=>[]};`;
       fetch: pedir, navigator: {}, Blob, URLSearchParams, setTimeout, clearTimeout, console,
       toast: t => avisos.push(t), icono: () => "", deep: x => JSON.parse(JSON.stringify(x)),
       uid: () => Math.random().toString(36).slice(2),
+      $: () => ({ dataset: {} }),
     };
     vm.createContext(ctx);
-    vm.runInContext(STUBS + "\n" + STORE + "\n" + EDICIONES + "\nthis.E=E;", ctx);
+    vm.runInContext(STUBS + "\n" + STORE + "\n" + HISTORIA + "\n" + EDICIONES + "\nthis.E=E;", ctx);
     ctx.E._ls = ls;
     ctx.E._red = red;
     ctx.E._avisos = avisos;

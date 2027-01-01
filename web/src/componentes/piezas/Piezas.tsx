@@ -10,7 +10,10 @@
  * sin ellos (sola), «Nueva pieza» es el formulario a mano. Dentro de Prensa (Qillqa) va sin su marco (`sinMarco`) y
  * «Hacer la pieza gráfica» lleva a donde diga `rutaEditor`.
  *
- * Dirección: `/piezas/registro[?nueva=1][&pegar=<id de mensaje>]` (en Qillqa, `/prensa?ver=piezas…`).
+ * Dirección: `/piezas/registro[?nueva=1][&pegar=<id de mensaje>]` (en Qillqa, `/prensa?ver=noticias…`).
+ *
+ * En pantalla se llaman NOTICIAS (2026-12-16, Edison: «por qué piezas siempre está vacía»): «pieza» es lo que se diseña
+ * en el estudio; este registro guarda noticias, notas y comunicados. En el código y la API siguen siendo «piezas».
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -187,7 +190,7 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
       setError('')
     } catch (e) {
       setLista({ piezas: [], clases: [], estados: [] })
-      setError(e instanceof Error ? e.message : 'No se pudieron leer las piezas.')
+      setError(e instanceof Error ? e.message : 'No se pudieron leer las noticias.')
     }
   }, [q, estado, clase])
   useEffect(() => {
@@ -252,7 +255,7 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
       setAviso(`Pieza registrada: ${p.titular}`)
       void cargar()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo registrar la pieza.')
+      setError(e instanceof Error ? e.message : 'No se pudo registrar la noticia.')
     } finally {
       setGuardando(false)
     }
@@ -281,7 +284,7 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
         alActualizar={cargar}
         principal={!soloLectura && (
           <Button variant="contained" startIcon={<AddIcon />} fullWidth={celular}
-            onClick={(e) => (conPrompt ? setAnclaNueva(e.currentTarget) : abrirNueva('manual'))}>Nueva pieza</Button>
+            onClick={(e) => (conPrompt ? setAnclaNueva(e.currentTarget) : abrirNueva('manual'))}>Nueva noticia</Button>
         )}
       >
         <TextField
@@ -301,7 +304,7 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
       {error && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError('')}>{error}</Alert>}
       {lista === null && <LinearProgress />}
       {lista && lista.piezas.length === 0 && (
-        <EstadoVacio icono={<NewspaperOutlinedIcon />} titulo="Sin piezas" texto={q || estado || clase ? 'Ninguna coincide con los filtros.' : 'Registre la primera con «Nueva pieza».'} />
+        <EstadoVacio icono={<NewspaperOutlinedIcon />} titulo="Sin noticias registradas" texto={q || estado || clase ? 'Ninguna coincide con los filtros.' : 'Registre la primera con «Nueva noticia».'} />
       )}
       {lista && lista.piezas.length > 0 && (
         <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}>
@@ -321,7 +324,7 @@ export default function Piezas({ sinMarco, rutaEditor = (id) => `/piezas?pieza=$
 
       {/* Alta: el mismo formulario; «desde el prompt» lo precede la caja de pegado, que lo llena. */}
       <Dialog open={nueva !== null} onClose={guardando ? undefined : () => setNueva(null)} fullWidth maxWidth="md" fullScreen={celular} scroll="paper">
-        <DialogTitle>Nueva pieza</DialogTitle>
+        <DialogTitle>Nueva noticia</DialogTitle>
         <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           {nueva === 'prompt' && (
             <PiezaDelAnfitrion
