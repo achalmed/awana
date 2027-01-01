@@ -131,8 +131,8 @@
 /* ---------- recorte dentro del marco ---------- */
 .av-recorte{position:absolute; inset:0; z-index:45; cursor:default;}
 .av-recorte__caja{position:absolute; transform-origin:center; outline:2px solid var(--est-seleccion); cursor:move;}
-.av-recorte__fantasma{position:absolute; opacity:.38; pointer-events:auto; outline:1px dashed var(--est-seleccion);}
-.av-recorte__fantasma img{width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; user-select:none;}
+.av-recorte__fantasma{position:absolute; opacity:.38; pointer-events:auto;}
+.av-recorte__fantasma img{width:100%; height:100%; object-fit:cover; display:block; pointer-events:auto; user-select:none; outline:1px dashed var(--est-seleccion);}
 .av-recorte__barra{position:absolute; top:12px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px;
   padding:6px 10px; background:var(--est-sup-3); border:1px solid var(--est-borde-control); border-radius:var(--est-radio);
   box-shadow:var(--est-sombra-menu); color:var(--est-texto);}

@@ -233,7 +233,8 @@ const Inicio=(()=>{
             <input type="number" id="av-h" min="16" max="20000" value="1080" aria-label="Alto">
             <select id="av-u" aria-label="Unidad"><option value="px">px</option><option value="mm">mm (impresión)</option></select>
             <button class="est-boton est-boton--borde" id="av-crear">${ic("mas")}Crear diseño</button>
-            <button class="est-boton" id="av-svg" title="Abrir un SVG exportado como «SVG editable» y trabajado en Inkscape">${ic("subir")}Importar SVG de Inkscape</button></div>
+            <button class="est-boton" id="av-svg" title="Abrir un SVG exportado como «SVG editable» y trabajado en Inkscape">${ic("subir")}Importar SVG de Inkscape</button>
+            <button class="est-boton" id="av-json" title="Abrir una edición descargada en .json, con sus páginas y sus fotos">${ic("subir")}Importar edición</button></div>
         </section>
         <section class="av-seccion"><h4>Diseños recientes</h4><div class="av-galeria" id="av-rec"></div></section>
         <section class="av-seccion"><h4>Plantillas</h4>
@@ -251,6 +252,7 @@ const Inicio=(()=>{
       const p=u==="mm"?{n:`Impresión ${w}×${h} mm`,w:redondo(w*96/25.4),h:redondo(h*96/25.4),mm:[w,h]}:{n:`Personalizado ${w}×${h}`,w:redondo(w),h:redondo(h)};
       cerrar(); crearDiseno(p); };
     c.querySelector("#av-svg").onclick=()=>{ cerrar(); E.SvgImport.elegir(); };
+    c.querySelector("#av-json").onclick=()=>{ cerrar(); E.Ediciones.elegirJson(); };
     c.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{ filtroCat=b.dataset.cat; pintar(); });
     c.querySelectorAll("[data-fmt]").forEach(b=>b.onclick=()=>{ filtroFmt=b.dataset.fmt; pintar(); });
     const iq=c.querySelector("#av-q");
@@ -720,7 +722,7 @@ function elementos(){
   const R=roles();
   const forma=(s,extra)=>()=>{ const b=NEW.shape({shape:s,...(extra||{})});
     if(s==="line"||s==="arrow"){ b.h=40; b.w=420; b.stroke={c:R.brandA,w:6}; b.fill.type="none"; b.palRole="brandA"; b.palRoleEn="stroke"; }
-    else { b.fill.c1=b.fill.c2=R.brandA; b.palRole="brandA"; }
+    else { b.fill.c1=b.fill.c2=R.brandA; delete b.fill.stops; b.palRole="brandA"; }
     E.Panels.add(b); };
   const ruta=(nombre,d,w,h)=>()=>E.Panels.add(NEW.shape({name:nombre,shape:"path",d,w:w||320,h:h||320,fill:{type:"solid",c1:R.brandA,c2:R.brandA,angle:90},palRole:"brandA"}));
   const L=[];
@@ -943,15 +945,15 @@ Avz.elegirFoto=elegirFoto;
 /* recorte dentro del marco: arrastrar desplaza, rueda o deslizador acerca; Intro/Esc o «Listo» terminan */
 const Recorte=(()=>{
   let o=null, cap=null, inicio=null;
-  const lim=()=>Math.max(0,(o.scale-1)*50);
-  function acotar(){ o.ox=clamp(o.ox,-lim(),lim()); o.oy=clamp(o.oy,-lim(),lim()); }
+  function acotar(){ const l=PiezaGeo.limites(o); o.ox=clamp(o.ox,l.x0,l.x1); o.oy=clamp(o.oy,l.y0,l.y1); }
   function pintar(){
     if(!o||!cap)return;
     const z=E.View.zoom, p=E.View.docToScreen(o.x,o.y), w=o.w*z, h=o.h*z, s=o.scale||1;
     const caja=cap.querySelector(".av-recorte__caja");
     Object.assign(caja.style,{left:p.x+"px",top:p.y+"px",width:w+"px",height:h+"px",transform:`rotate(${o.rot||0}deg)${volteoCss(o)}`});
-    const fa=cap.querySelector(".av-recorte__fantasma");
-    Object.assign(fa.style,{width:s*w+"px",height:s*h+"px",left:((w-s*w)/2+o.ox/100*w)+"px",top:((h-s*h)/2+o.oy/100*h)+"px"});
+    const fa=cap.querySelector(".av-recorte__fantasma"), im=fa.firstElementChild;
+    Object.assign(fa.style,{width:w+"px",height:h+"px",left:0,top:0});
+    im.style.cssText=PiezaGeo.cssFoto(o)+`filter:brightness(${o.filters.br}%) contrast(${o.filters.ct}%) saturate(${o.filters.sat}%);outline-width:${1/s}px`;
     const r=cap.querySelector("#rec-zoom"); if(r){ r.value=Math.round(s*100); r.style.setProperty("--valor",((s-1)/3*100)+"%"); }
     E.Render.one(o.id); E.Render.overlay();
   }
@@ -960,14 +962,12 @@ const Recorte=(()=>{
     terminar(true); o=obj; o.scale=o.scale||1; o.ox=o.ox||0; o.oy=o.oy||0;
     E.State.setSel([o.id]);
     cap=document.createElement("div"); cap.className="av-recorte";
-    cap.innerHTML=`<div class="av-recorte__caja"><div class="av-recorte__fantasma"><img alt="" src="${o.src}"></div></div>
+    cap.innerHTML=`<div class="av-recorte__caja"><div class="av-recorte__fantasma"><img alt="" draggable="false" src="${o.src}"></div></div>
       <div class="av-recorte__barra est-grupo">${ic("recorte")}<b>Recortar</b>
         <input type="range" id="rec-zoom" min="100" max="400" value="${Math.round(o.scale*100)}" title="Acercar dentro del marco" aria-label="Acercar">
         <button class="est-boton est-boton--sm" id="rec-reset">Restablecer</button>
         <button class="est-boton est-boton--sm est-boton--primario" id="rec-ok">${ic("hecho","ico--sm")}Listo</button></div>`;
     $("#viewport").appendChild(cap);
-    const im=cap.querySelector(".av-recorte__fantasma img");
-    im.style.filter=`brightness(${o.filters.br}%) contrast(${o.filters.ct}%) saturate(${o.filters.sat}%)`;
     cap.querySelector("#rec-zoom").oninput=e=>{ o.scale=e.target.value/100; acotar(); pintar(); };
     cap.querySelector("#rec-reset").onclick=()=>{ o.scale=1; o.ox=0; o.oy=0; pintar(); };
     cap.querySelector("#rec-ok").onclick=()=>terminar();
@@ -1040,13 +1040,13 @@ function medirTexto(o,size){
 function encajar(o,altoMax){
   let a=6,b=Math.max(8,Math.min(900,o.size*4));
   for(let i=0;i<18;i++){ const m=(a+b)/2, r=medirTexto(o,m); if(r.h<=altoMax&&r.cabe)a=m; else b=m; }
-  o.size=Math.max(6,Math.floor(a)); E.Render.all(); E.History.snap("Encajar texto"); E.Props.refresh();
+  E.Texto.alAncho(o,false); o.size=Math.max(6,Math.floor(a)); E.Render.all(); E.History.snap("Encajar texto"); E.Props.refresh();
   toast(`Texto encajado: ${o.size} px en ${redondo(altoMax)} px de alto`);
 }
 
 /* ============================================================ COPIAR / PEGAR ESTILO */
 const CAMPOS={text:["font","weight","italic","underline","color","colorG","align","lh","ls","upper","shadow","outline","size","arco"],
-  shape:["fill","stroke","radius","shadow"],icon:["color","sw"],image:["filters","mask","maskD","radius"]};
+  shape:["fill","stroke","radius","shadow"],icon:["color","sw"],image:["filters","mask","maskD","radius","fit","ancla"]};
 let estilo=null;
 function colorDe(o){ return o.type==="text"?o.color:o.type==="shape"?(o.fill.type==="none"?o.stroke.c:o.fill.c1):o.type==="icon"?o.color:null; }
 function copiarEstilo(){ const o=E.State.selObjs()[0]; if(!o){ toast("Selecciona un elemento para copiar su estilo"); return; }
@@ -1055,7 +1055,7 @@ function copiarEstilo(){ const o=E.State.selObjs()[0]; if(!o){ toast("Selecciona
 function pegarEstilo(){ if(!estilo){ toast("Primero copia un estilo (Ctrl+Alt+C)"); return; }
   const sel=E.State.selObjs(); if(!sel.length)return;
   sel.forEach(o=>{ o.opacity=estilo.opacity;
-    if(o.type===estilo.type)Object.entries(estilo.campos).forEach(([k,v])=>{ if(v!==null)o[k]=deep(v); });
+    if(o.type===estilo.type)Object.entries(estilo.campos).forEach(([k,v])=>{ if(v!==null)o[k]=deep(v); else if(k==="fit"||k==="ancla")delete o[k]; });
     else if(estilo.color){ if(o.type==="text")o.color=estilo.color; else if(o.type==="icon")o.color=estilo.color;
       else if(o.type==="shape"){ if(o.fill.type==="none")o.stroke.c=estilo.color; else o.fill={...o.fill,type:"solid",c1:estilo.color}; } }
     delete o.palRole; });
@@ -1152,7 +1152,7 @@ function enlazarProps(body,sel){
   if(B('[data-av="banco"]'))B('[data-av="banco"]').onclick=()=>elegirFoto((du,n,cr,src)=>ponerFotoEn(o,du,n,cr,src),"Reemplazar la foto (se queda en su marco)");
   body.querySelectorAll("[data-marco]").forEach(b=>b.onclick=()=>{ const m=MARCOS[+b.dataset.marco]; o.mask=m.mask;
     if(m.mask==="path")o.maskD=m.d; E.Render.one(o.id); E.History.snap("Marco: "+m.n); E.Props.refresh(); });
-  body.querySelectorAll("[data-filtro]").forEach(b=>b.onclick=()=>{ o.filters={...FILTROS[+b.dataset.filtro][1]}; E.Render.one(o.id); E.History.snap("Filtro: "+FILTROS[+b.dataset.filtro][0]); E.Props.refresh(); });
+  body.querySelectorAll("[data-filtro]").forEach(b=>b.onclick=()=>{ const v=(o.filters||{}).vineta; o.filters={...FILTROS[+b.dataset.filtro][1],...(v?{vineta:v}:{})}; E.Render.one(o.id); E.History.snap("Filtro: "+FILTROS[+b.dataset.filtro][0]); E.Props.refresh(); });
 }
 Avz.propsExtra=propsExtra;
 

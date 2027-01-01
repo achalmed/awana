@@ -86,6 +86,19 @@ del servidor no traiga de vuelta lo de ahora.
 - **Colores**: solo por el bloque generado `TOKENS_COLOR`; la regresión de `generar.py comprobar` (adaptadores de Unancha)
   falla si un color de token se escribe a mano.
 
+### Las cuentas de la pieza: `PiezaGeo`
+
+El bloque `<script id="pieza-geometria">` de `editor.html` calcula, sin tocar la página, lo que los tres pintores (CSS,
+canvas y SVG) dibujan: nadie más hace esas cuentas (`tests/test_pieza_geometria.py`).
+
+- **Degradados**: `fill.stops`, `bg.stops` o `colorG.stops` = `[{off,color}]`, solo con más de dos colores; `c1` y `c2`
+  son siempre el primero y el último. Se escriben con `conParadas` y se leen con `paradas`.
+- **Foto**: `fit` (`cubrir`, `contener`, `estirar`) y `ancla` (nueve puntos). Lo de omisión no se guarda.
+- **Viñeta**: `filters.vineta = {i, r, cx, cy, color}`.
+- **Letra al ancho**: `ajuste = {on, min, max}`; `size` guarda el cuerpo ya calculado. Quien cambie el cuerpo a mano
+  pasa por `E.Texto.aMano`, que lo apaga.
+- **Edición en `.json`**: `{tipo:"identidad-edicion", version:1, fecha, edicion}`; `edicionesDe` lee y sanea lo que entra.
+
 ## Límite honesto
 
 - La interfaz no tiene pruebas automáticas: los botones y paneles se comprueban abriendo el editor. Sí hay una

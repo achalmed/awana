@@ -6,6 +6,32 @@ estado: activo
 
 ## [Unreleased]
 
+### 2027-01-01 · Las pruebas de «Mis ediciones», otra vez en verde
+
+- Desde el 2026-12-19 (`4ff6854`) el arranque del editor lee el almacén con `Response`, que el arnés de Node no ofrecía:
+  el editor de la prueba arrancaba «sin servidor» y no guardaba nada (8 fallos y 18 errores). El editor estaba bien.
+- `tests/js/editor_en_node.cjs` ya lo ofrece, y avisa si el editor arranca sin servidor cuando el servidor responde.
+
+### 2027-01-01 · Cinco cosas que obligaban a salir a Inkscape
+
+- **Letra al ancho de su caja**: el cuerpo se ajusta solo para que el renglón más largo llene el ancho, también
+  mientras se escribe. Cambiar el tamaño a mano lo apaga.
+- **Degradados de varios colores** en rellenos, fondos y letra: una barra con asas que se arrastran, se añaden con un
+  toque y se quitan. El primer y el último color siguen siendo `c1` y `c2`, así que lo guardado se abre igual.
+- **Encaje de la foto**: cubrir el marco, mostrarla entera o estirarla, con nueve puntos de anclaje.
+- **Viñeta** sobre la foto, con intensidad, alcance, color y centro.
+- **Una edición en un archivo `.json`**: descargarla e importarla desde «Mis ediciones». Lo importado entra como una
+  edición nueva; un archivo que no es una edición no entra.
+- Las cuentas de todo esto viven en un solo sitio (`PiezaGeo`, dentro de `editor.html`) y de ahí las toman la pantalla,
+  la exportación y el SVG. Vienen del editor anterior (`identidad-visual`, commit `cd82df6`), adaptadas al de hoy.
+- De paso: el SVG para navegador salía en blanco o sin fotos, y ya sale completo; y los fondos en degradado a 160° o
+  165° salían en ese SVG con otra inclinación que en el PNG.
+- Comprobado sobre 186 páginas (43 plantillas y 143 de ediciones reales, en copia) y 87 casos de lo nuevo, con 15 de
+  ellos también por Inkscape: lo de antes
+  se pinta igual salvo esos fondos, y lienzo, PNG y SVG coinciden. Mirado en escritorio y en celular. Sin reinicio.
+- Queda igual que antes: un texto centrado de varios renglones se ve algo corrido si el SVG editable se abre en un
+  navegador; en Inkscape, su destino, sale bien.
+
 ### 2026-12-21 · El almacén de las piezas pesa la mitad: cada foto, una sola vez
 
 - Repartidas las piezas en un archivo cada una (más abajo), guardar ya costaba milisegundos, pero el peso seguía ahí:

@@ -218,6 +218,8 @@ const ACCIONES=[
   {id:"cambiar-tamano",grupo:"Pieza",titulo:"Cambiar tamaño (adaptar a otros formatos)",icono:"redimensionar",cuando:()=>!!(E.Avz&&E.Avz.cambiarTamano),hacer:()=>E.Avz.cambiarTamano(),soloBuscador:true},
   {id:"inicio",grupo:"Pieza",titulo:"Inicio: crear, recientes y plantillas",icono:"inicio",cuando:()=>!!(E.Avz&&E.Avz.inicioAbrir),hacer:()=>E.Avz.inicioAbrir(),soloBuscador:true},
   {id:"guardar",grupo:"Pieza",titulo:"Guardar la edición",icono:"guardar",cuando:()=>!!E.Ediciones,hacer:()=>{ E.Ediciones.persistir(); avisar("Edición guardada en «Mis ediciones» ✓"); },soloBuscador:true},
+  {id:"descargar-edicion",grupo:"Pieza",titulo:"Descargar la edición (.json, con sus fotos)",icono:"descargar",cuando:()=>!!(E.Ediciones&&E.Ediciones.actual),hacer:()=>E.Ediciones.exportarJson(E.Ediciones.actual.id),soloBuscador:true},
+  {id:"importar-edicion",grupo:"Pieza",titulo:"Importar una edición (.json)",icono:"subir",cuando:()=>!!E.Ediciones,hacer:()=>E.Ediciones.elegirJson(),soloBuscador:true},
   {id:"grafico",grupo:"Insertar",titulo:"Insertar un gráfico de datos",icono:"grafico",cuando:()=>!!(E.Avz&&E.Avz.grafico),hacer:()=>E.Avz.grafico(),soloBuscador:true},
   {id:"tabla",grupo:"Insertar",titulo:"Insertar una tabla",icono:"tabla",cuando:()=>!!(E.Avz&&E.Avz.tabla),hacer:()=>E.Avz.tabla(),soloBuscador:true},
   {id:"dibujar",grupo:"Insertar",titulo:"Dibujar a mano alzada (bolígrafo, marcador, resaltador)",icono:"pluma",cuando:()=>!!(E.Avz&&E.Avz.dibujo),hacer:()=>E.Panels.ir("dib"),soloBuscador:true},
@@ -674,7 +676,7 @@ const Contexto=(()=>{
         if(typeof v==="string")Object.assign(st().doc.bg,{type:"solid",c1:v}); else st().doc.bg=v; E.Render.all(); })); }
     if(o&&o.type==="text"){
       q("cx-font").onchange=e=>{ const v=e.target.value.trim(); if(!v)return; Fuentes.cargar(v).then(()=>{ o.font=v; guardar("Fuente"); pedir(); }); };
-      const tam=v=>{ v=Math.max(6,Math.min(999,Math.round(v))); if(!v||v===o.size)return; o.size=v; guardar("Tamaño"); };
+      const tam=v=>{ v=Math.max(6,Math.min(999,Math.round(v))); if(!v||v===o.size)return; E.Texto.aMano(o,v); guardar("Tamaño"); };
       q("cx-size").onchange=e=>{ tam(+e.target.value); e.target.blur(); };
       q("cx-size").onkeydown=e=>{ if(e.key==="Enter")e.target.blur(); };
       q("cx-color").appendChild(E.Color.swatchBtn(o.color,false,v=>{
@@ -723,7 +725,7 @@ const Contexto=(()=>{
     }
     if(k==="menos"||k==="mas"){
       if(editando()&&enEditor(k)){ E.History.snap("Tamaño"); return pedir(); }
-      const paso=o.size>=48?4:o.size>=24?2:1; o.size=Math.max(6,o.size+(k==="mas"?paso:-paso)); return guardar("Tamaño");
+      const paso=o.size>=48?4:o.size>=24?2:1; E.Texto.aMano(o,o.size+(k==="mas"?paso:-paso)); return guardar("Tamaño");
     }
     if(k==="alinear"){ const i=ALIN.findIndex(a=>a[0]===(o.align||"left")); o.align=ALIN[(i+1)%ALIN.length][0]; return guardar("Alinear"); }
     if(k==="lista")return lista(esLista("numeros")()?"numeros":"vinetas");
@@ -1496,7 +1498,7 @@ const Movil=(()=>{
     if(o&&o.type==="image"){
       L.push({k:"reemplazar",label:"Reemplazar",icono:icono("imagen"),hacer:()=>{ Hoja.cerrar(); ejecutar("reemplazar-foto"); }},
         {k:"recortar",label:"Recortar",icono:icono("recorte"),hacer:()=>{ Hoja.cerrar(); ejecutar("recortar"); }},
-        {k:"filtros",clave:"filtros",label:"Ajustes",icono:icono("ajustes"),hacer:()=>hojaDerecha("props","Ajustes y filtros","filtros",/filtro|ajuste|mejora|imagen|marco/i)});
+        {k:"filtros",clave:"filtros",label:"Ajustes",icono:icono("ajustes"),hacer:()=>hojaDerecha("props","Ajustes y filtros","filtros",/filtro|ajuste|mejora|imagen|marco|encaje|viñeta|alcance|centro/i)});
       if(ACCIONES.find(a=>a.id==="revelar").cuando())L.push({k:"revelar",label:"Revelar",icono:icono("varita"),hacer:()=>{ Hoja.cerrar(); ejecutar("revelar"); }});
       const qf=ACCIONES.find(a=>a.id==="quitar-fondo");
       if(qf&&qf.cuando())L.push({k:"fondo",label:o.sinFondo?"Retocar fondo":"Quitar fondo",icono:icono("fondo"),hacer:()=>{ Hoja.cerrar(); ejecutar("quitar-fondo"); }});
@@ -1607,9 +1609,13 @@ const Movil=(()=>{
   }
   function hojaTamano(o){
     Hoja.abrir({titulo:"Tamaño de la fuente",clave:"tam",alto:"baja",html:"",pintar:c=>{
-      deslizador(c,{etiqueta:"Tamaño",min:6,max:400,valor:Math.round(o.size),unidad:"px",poner:v=>{ o.size=v; E.Render.all(); if(editando()&&E.Input.restilar)E.Input.restilar(); },fin:()=>guardar("Tamaño")});
+      deslizador(c,{etiqueta:"Tamaño",min:6,max:400,valor:Math.round(o.size),unidad:"px",poner:v=>{ E.Texto.aMano(o,v); E.Render.all(); marcarAncho(); if(editando()&&E.Input.restilar)E.Input.restilar(); },fin:()=>guardar("Tamaño")});
+      if(!(o.arco&&o.arco.on)){ c.insertAdjacentHTML("beforeend",`<div class="mv-lista"><button type="button" class="mv-fila" data-ancho><span class="mv-fila__ic">${icono("redimensionar","ajustar")}</span><span>Letra al ancho de la caja</span><span class="mv-fila__ok"></span></button></div>`);
+      c.querySelector("[data-ancho]").onclick=()=>{ E.Texto.alAncho(o,!E.Texto.conAjuste(o)); E.Render.all(); guardar("Letra al ancho"); hojaTamano(o); }; }
       deslizador(c,{etiqueta:"Interlineado",min:50,max:300,valor:Math.round((o.lh||1.2)*100),unidad:"%",poner:v=>{ o.lh=v/100; E.Render.all(); },fin:()=>guardar("Interlineado")});
-      deslizador(c,{etiqueta:"Espaciado",min:-20,max:100,valor:Math.round(o.ls||0),unidad:"px",poner:v=>{ o.ls=v; E.Render.all(); },fin:()=>guardar("Espaciado")}); }});
+      deslizador(c,{etiqueta:"Espaciado",min:-20,max:100,valor:Math.round(o.ls||0),unidad:"px",poner:v=>{ o.ls=v; E.Render.all(); },fin:()=>guardar("Espaciado")});
+      marcarAncho(); }});
+    function marcarAncho(){ const b=document.querySelector("[data-ancho]"); if(!b)return; const on=E.Texto.conAjuste(o); b.setAttribute("aria-pressed",on); b.lastElementChild.innerHTML=on?ic("hecho"):""; }
   }
   function hojaOpacidad(){
     const objs=libres(); if(!objs.length)return;
@@ -1658,10 +1664,10 @@ const Movil=(()=>{
   function coloresDePieza(){
     const out=new Set(), add=c=>{ if(typeof c==="string"&&/^#[0-9a-f]{6}$/i.test(c))out.add(c.toUpperCase()); };
     const d=st().doc; if(d.bg)add(d.bg.c1);
-    st().objects.forEach(x=>{ add(x.color); if(x.fill){ add(x.fill.c1); if(x.fill.type==="gradient")add(x.fill.c2); } if(x.stroke&&x.stroke.w)add(x.stroke.c); });
+    st().objects.forEach(x=>{ add(x.color); if(x.fill){ add(x.fill.c1); if(x.fill.type==="gradient")PiezaGeo.paradas(x.fill).forEach(s=>add(s.color)); } if(x.stroke&&x.stroke.w)add(x.stroke.c); });
     return [...out].slice(0,24);
   }
-  function pintarColores(c,actual,poner){
+  function pintarColores(c,actual,poner,deg){
     const act=String(actual||"").toUpperCase();
     const fila=(t,cs)=>cs.length?`<div class="mv-sub">${t}</div><div class="mv-muestras">${cs.map(x=>`<button type="button" class="mv-sw${x.toUpperCase()===act?" on":""}" data-c="${x}" style="background:${x}" aria-label="${x}" title="${x}"></button>`).join("")}</div>`:"";
     c.innerHTML=`<div class="mv-muestras"><button type="button" class="mv-sw mv-sw--mas" data-mas aria-label="Otro color: degradado, RGB, gotero" title="Otro color">${ic("mas")}</button>
@@ -1671,19 +1677,23 @@ const Movil=(()=>{
     const elegir=v=>{ E.State.pushRecent&&E.State.pushRecent(v); poner(v); c.querySelectorAll(".mv-sw[data-c]").forEach(x=>x.classList.toggle("on",x.dataset.c.toUpperCase()===String(v).toUpperCase())); Barra2.pedir(); };
     c.querySelectorAll("[data-c]").forEach(x=>x.onclick=()=>elegir(x.dataset.c));
     const n=c.querySelector("input[type=color]"); n.oninput=()=>poner(n.value.toUpperCase()); n.onchange=()=>elegir(n.value.toUpperCase());
-    c.querySelector("[data-mas]").onclick=ev=>E.Color.open(ev.currentTarget,{value:actual||"#000000"},v=>poner(v));
+    c.querySelector("[data-mas]").onclick=ev=>deg?E.Color.open(ev.currentTarget,{value:deg.v(),gradient:true},v=>poner(v.type==="gradient"?v:v.c1))
+      :E.Color.open(ev.currentTarget,{value:actual||"#000000"},v=>poner(v));
   }
   function hojaColor(que){
     const o=una(), d=st().doc;
-    const cfg={texto:{t:"Color del texto",v:o&&o.color,p:v=>{ if(editando()&&E.Input.colorMarcado&&E.Input.colorMarcado(v))return; o.color=v; if(o.colorG)o.colorG.on=false; E.Render.all(); if(editando()&&E.Input.restilar)E.Input.restilar(); }},
-      relleno:{t:"Color",v:o&&o.fill&&o.fill.c1,p:v=>{ Object.assign(o.fill,{type:"solid",c1:v}); E.Render.all(); }},
+    const deGrad=f=>({angle:90,c2:T("fondos.blanco"),...deep(f),c1:f.c1||T("fondos.blanco"),type:f.type==="gradient"?"gradient":"solid"});
+    const ponTexto=v=>{ if(v.type){ o.color=v.c1; o.colorG={on:true,c2:v.c2,angle:v.angle,...(v.stops?{stops:v.stops}:{})}; } else { o.color=v; if(o.colorG)o.colorG.on=false; } };
+    const cfg={texto:{t:"Color del texto",v:o&&o.color,p:v=>{ if(editando()&&E.Input.colorMarcado&&E.Input.colorMarcado(v))return; ponTexto(v); E.Render.all(); if(editando()&&E.Input.restilar)E.Input.restilar(); },
+        deg:editando()?null:{v:()=>o.colorG&&o.colorG.on?PiezaGeo.deTexto(o):{type:"solid",c1:o.color,c2:(o.colorG||{}).c2||T("fondos.blanco"),angle:90}}},
+      relleno:{t:"Color",v:o&&o.fill&&o.fill.c1,p:v=>{ if(v.type)o.fill=v; else Object.assign(o.fill,{type:"solid",c1:v}); E.Render.all(); },deg:{v:()=>deGrad(o.fill)}},
       trazo:{t:"Color del trazo",v:o&&o.stroke&&o.stroke.c,p:v=>{ o.stroke.c=v; E.Render.all(); }},
       icono:{t:"Color del ícono",v:o&&o.color,p:v=>{ o.color=v; E.Render.all(); }},
-      fondo:{t:"Fondo de la página",v:d.bg&&d.bg.c1,p:v=>{ Object.assign(d.bg,{type:"solid",c1:v}); E.Render.all(); }}}[que];
+      fondo:{t:"Fondo de la página",v:d.bg&&d.bg.c1,p:v=>{ if(v.type)d.bg=v; else Object.assign(d.bg,{type:"solid",c1:v}); E.Render.all(); },deg:{v:()=>deGrad(d.bg)}}}[que];
     if(!cfg)return;
     let cambio=false;
     Hoja.abrir({titulo:cfg.t,clave:"color",alto:"media",html:"",alCerrar:()=>{ if(cambio){ E.History.snap(cfg.t); E.Props.refresh(); } Barra2.pedir(); },
-      pintar:c=>pintarColores(c,cfg.v,v=>{ cambio=true; cfg.p(v); })});
+      pintar:c=>pintarColores(c,cfg.v,v=>{ cambio=true; cfg.p(v); },cfg.deg)});
   }
 
   /* ============ gestos con el dedo (celular y tableta) ============ */

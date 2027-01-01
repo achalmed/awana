@@ -307,11 +307,29 @@ input[type=color]{width:34px; height:28px;}
 
 /* ---- ventanas emergentes y modal ---- */
 .pop{position:fixed; z-index:90; background:var(--est-sup-3); border:1px solid var(--est-borde-control);
-  border-radius:var(--est-radio); padding:12px; width:252px; box-shadow:var(--est-sombra-menu);}
+  border-radius:var(--est-radio); padding:12px; width:280px; max-height:calc(100dvh - 16px); overflow-y:auto; box-shadow:var(--est-sombra-menu);}
 .pop .tabs{display:flex; gap:2px; margin-bottom:10px; padding:2px; background:var(--est-sup-1);
   border:1px solid var(--est-borde-control); border-radius:var(--est-radio);}
 .pop .tabs button{flex:1; padding:4px; border-radius:var(--est-radio-sm); color:var(--est-texto-3); font-size:var(--est-fs-sm);}
 .pop .tabs button.on{color:var(--est-texto); background:var(--est-sup-activo);}
+/* la barra de un degradado: un asa por color, grande también con el dedo */
+.deg-barra{position:relative; height:26px; margin:4px 12px 14px; border-radius:var(--est-radio-sm); cursor:copy; touch-action:none;
+  background:var(--deg),repeating-conic-gradient(var(--neutral-300) 0 25%,var(--fondo-blanco) 0 50%) 0 0/12px 12px; box-shadow:inset 0 0 0 1px var(--est-borde-control);}
+.deg-asa{position:absolute; top:50%; width:20px; height:34px; margin:-17px 0 0 -10px; padding:0; border-radius:var(--est-radio-sm); cursor:grab; touch-action:none;
+  background:linear-gradient(var(--c),var(--c)),var(--fondo-blanco); border:2px solid var(--fondo-blanco); box-shadow:0 0 0 1px var(--neutral-700),0 1px 4px rgba(0,0,0,.4);}
+.deg-asa.on{z-index:1; box-shadow:0 0 0 3px var(--est-seleccion),0 1px 4px rgba(0,0,0,.4);}
+.deg-asa:active{cursor:grabbing;}
+.deg-bot:disabled{opacity:.4;}
+.mv-cel .deg-barra{height:36px; margin:10px 20px 20px;}
+.mv-cel .deg-asa{width:34px; height:46px; margin:-23px 0 0 -17px;}
+.mv-cel .pop .deg-bot,.mv-cel .pop .f-row input{min-height:40px;}
+/* la rejilla de nueve puntos del encaje de una foto */
+.ancla{display:grid; grid-template-columns:repeat(3,16px); gap:2px; flex:none;}
+.ancla button{width:16px; height:16px; padding:0; border-radius:3px; background:var(--est-sup-4); border:1px solid var(--est-borde-control);}
+.ancla button:hover{border-color:var(--est-borde-fuerte);}
+.ancla button.on{background:var(--est-acento-linea); border-color:var(--est-acento-linea);}
+.mv-cel .ancla{grid-template-columns:repeat(3,40px); gap:4px;}
+.mv-cel .ancla button{width:40px; height:40px; border-radius:var(--est-radio-sm);}
 #modal-bg{position:fixed; inset:0; background:color-mix(in srgb,var(--est-sup-0) 72%,transparent); z-index:95; display:none;
   align-items:center; justify-content:center;}
 .modal{background:var(--est-sup-2); border:1px solid var(--est-borde-control); border-radius:var(--est-radio);
@@ -421,6 +439,199 @@ input[type=color]{width:34px; height:28px;}
 </div>
 <div id="modal-bg"><div class="modal" id="modal"></div></div>
 <div id="toast"></div>
+
+<script id="pieza-geometria">
+/* ===================== GEOMETRÍA DE UNA CAPA (PiezaGeo) =====================
+   Cuentas PURAS: sin DOM, sin red y sin estado. El editor pinta la misma pieza tres veces (E.Render en la página,
+   E.Export en el canvas de PNG, JPG y PDF, y E.SvgEditable para Inkscape) y una propiedad que se le enseña a uno solo
+   sale distinta al exportar. Aquí vive la cuenta y los tres la llaman. Como no toca el DOM se prueba con node
+   (tests/test_pieza_geometria.py extrae este bloque). Va dentro de editor.html, y no en un archivo aparte, porque las
+   páginas que sirve la API son una lista cerrada (awana/api.py): un archivo nuevo daría 404 hasta reiniciarla. */
+window.PiezaGeo=(()=>{
+  "use strict";
+  const num=(v,pd=0)=>{ v=parseFloat(v); return isFinite(v)?v:pd; };
+  const acotar=(v,a,b)=>Math.min(b,Math.max(a,v));
+  const r3=v=>Math.round(v*1000)/1000;
+
+  /* ---- color: "#rgb", "#rrggbb[aa]", "rgb()", "rgba()" o "transparent" → {r,g,b,a,hex} ---- */
+  function partes(c){
+    const x=String(c==null?"":c).trim(); let m;
+    const de=(r,g,b,a)=>({r,g,b,a:acotar(a,0,1),hex:"#"+[r,g,b].map(v=>Math.round(acotar(v,0,255)).toString(16).padStart(2,"0")).join("").toUpperCase()});
+    if((m=x.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i)))return de(...m.slice(1,4).map(d=>parseInt(d+d,16)),1);
+    if((m=x.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i)))
+      return de(...m.slice(1,4).map(d=>parseInt(d,16)),m[4]?parseInt(m[4],16)/255:1);
+    if((m=x.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i)))
+      return de(+m[1],+m[2],+m[3],m[4]==null?1:parseFloat(m[4])/(m[4].endsWith("%")?100:1));
+    return de(0,0,0,!x||x==="none"||x==="transparent"?0:1);
+  }
+  const conAlfa=(c,a)=>{ const p=partes(c); return a>=.999?p.hex:`rgba(${Math.round(p.r)},${Math.round(p.g)},${Math.round(p.b)},${r3(a)})`; };
+  /* el color entre a y b (t de 0 a 1), como lo mezclan el canvas y el SVG: cada canal por su lado */
+  function mezcla(a,b,t){ const p=partes(a), q=partes(b), m=k=>p[k]+(q[k]-p[k])*t;
+    return conAlfa(`rgb(${m("r")},${m("g")},${m("b")})`,m("a")); }
+
+  /* ======================== DEGRADADOS DE DOS O MÁS PARADAS ========================
+     Una pintura es {type, c1, c2, angle} y, si hace falta, stops:[{off,color},…]. c1 y c2 SON la primera y la última:
+     quien los cambia sin saber de `stops` (las paletas, los marcos, una pestaña vieja) cambia los extremos y no deja
+     un degradado a medias. Dos paradas en 0 y 1 se guardan sin lista, como siempre. */
+  function paradas(p){
+    if(!p)return [];
+    const c1=p.c1, c2=p.c2;
+    if(Array.isArray(p.stops)){
+      const s=p.stops.filter(x=>x&&x.color!=null).map((x,i,l)=>({off:acotar(num(x.off,i/Math.max(1,l.length-1)),0,1),color:String(x.color)}));
+      if(s.length>=2){ s.sort((a,b)=>a.off-b.off);           // estable: dos paradas en el mismo punto hacen un corte
+        if(c1!=null)s[0].color=c1;
+        if(c2!=null)s[s.length-1].color=c2;
+        return s; }
+    }
+    if(c1==null)return [];
+    return [{off:0,color:c1},{off:1,color:c2==null?c1:c2}];
+  }
+  const multiparada=p=>{ const s=paradas(p); return s.length>2||(s.length===2&&(s[0].off!==0||s[1].off!==1)); };
+  function conParadas(p,stops){
+    const s=paradas({stops}), base={...p}; if(!s.length)return base;
+    base.c1=s[0].color; base.c2=s[s.length-1].color;
+    if(multiparada({stops:s}))base.stops=s.map(x=>({off:r3(x.off),color:x.color})); else delete base.stops;
+    return base;
+  }
+  /* la pintura de un texto: su color es la primera parada y lo demás vive en colorG */
+  const deTexto=o=>({type:"gradient",c1:o.color,c2:o.colorG.c2,angle:o.colorG.angle,stops:o.colorG.stops});
+  /* La línea de un linear-gradient de CSS (ángulo de CSS) en una caja w×h: pasa por el centro y mide
+     |w·sen θ|+|h·cos θ|. Antes medía el lado mayor: un velo vertical en una caja ancha (1080×470) se estiraba a 1080
+     y se veía solo su tramo del medio, con un corte duro abajo (2026-11-23). */
+  function lineaGradiente(w,h,ang,x0=0,y0=0){ const a=(ang-90)*Math.PI/180, c=Math.cos(a), sn=Math.sin(a),
+    r=(Math.abs(w*c)+Math.abs(h*sn))/2, cx=x0+w/2, cy=y0+h/2; return [cx-c*r,cy-sn*r,cx+c*r,cy+sn*r]; }
+  /* CSS mezcla con el alfa premultiplicado; el canvas y el SVG, no. Entre dos colores de distinto tono Y distinta
+     opacidad se notaría, así que ahí se escriben pasos intermedios y las tres salidas coinciden. */
+  function cssDegradado(p){
+    const s=paradas(p), ang=p.angle??90; if(!s.length)return "none";
+    const cruza=(a,b)=>{ const x=partes(a),y=partes(b); return x.a!==y.a&&x.hex!==y.hex; };
+    if(!multiparada(p)&&!cruza(s[0].color,s[1].color))return `linear-gradient(${ang}deg, ${s[0].color}, ${s[1].color})`;
+    const pc=x=>`${x.color} ${r3(x.off*100)}%`, out=[];
+    s.forEach((x,i)=>{ const y=s[i-1];
+      if(y&&x.off>y.off&&cruza(y.color,x.color))for(let k=1;k<12;k++)out.push(pc({color:mezcla(y.color,x.color,k/12),off:y.off+(x.off-y.off)*k/12}));
+      out.push(pc(x)); });
+    return `linear-gradient(${ang}deg, ${out.join(", ")})`;
+  }
+  /* <linearGradient> de SVG con la línea de CSS, en las unidades de la caja (x0, y0, w, h) */
+  function svgDegradado(id,p,w,h,x0=0,y0=0){ const [x1,y1,x2,y2]=lineaGradiente(w,h,num(p.angle,90),x0,y0).map(r3);
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">`+
+      paradas(p).map(x=>`<stop offset="${r3(x.off)}" stop-color="${x.color}"/>`).join("")+`</linearGradient>`; }
+  function canvasDegradado(ctx,p,w,h){ const g=ctx.createLinearGradient(...lineaGradiente(w,h,num(p.angle,90)));
+    paradas(p).forEach(x=>g.addColorStop(x.off,x.color)); return g; }
+
+  /* ======================== ENCAJE DE LA FOTO EN SU MARCO ========================
+     o.fit: cubrir (lo de siempre), contener (entera) o estirar. o.ancla: el punto del marco que la foto respeta al
+     recortarse, al quedar holgada y al acercarla. Sin ellos sale la cuenta de antes. */
+  const FIT={cubrir:"cover",contener:"contain",estirar:"fill"};
+  const ANCLAS={"arriba-izq":[0,0],"arriba":[.5,0],"arriba-der":[1,0],"izquierda":[0,.5],"centro":[.5,.5],"derecha":[1,.5],
+    "abajo-izq":[0,1],"abajo":[.5,1],"abajo-der":[1,1]};
+  const fitDe=o=>o&&Object.hasOwn(FIT,o.fit)?o.fit:"cubrir";
+  const anclaDe=o=>o&&Object.hasOwn(ANCLAS,o.ancla)?o.ancla:"centro";
+  /* Giro de la foto DENTRO de su marco (o.giro, en grados; el marco no se mueve). Al girar, una foto que cubría el
+     marco deja sus esquinas al aire: este factor la agranda lo justo para que lo siga cubriendo. Exacto en 0°, 90°,
+     180° y 270°; en los ángulos intermedios agranda un pelo de más, que es preferible a un filo vacío. */
+  function cubreGiro(o){
+    const g=((o&&o.giro)||0)%360; if(!g)return 1;
+    const r=g*Math.PI/180, c=Math.abs(Math.cos(r)), n=Math.abs(Math.sin(r));
+    const w=Math.abs(o.w)||1, h=Math.abs(o.h)||1;
+    return c+Math.max(h/w,w/h)*n;
+  }
+  /* «contener» es lo contrario: la foto girada se achica lo justo para verse entera */
+  const factorGiro=o=>fitDe(o)==="contener"?1/cubreGiro(o):cubreGiro(o);
+  /* Dónde va una foto de nw×nh: el rectángulo sin girar, relativo a la esquina del marco, y el centro del giro. El zoom
+     escala desde el ancla; el factor del giro, desde el centro del marco, que es sobre el que gira. */
+  function encaje(o,nw,nh){
+    const w=o.w, h=o.h, s=num(o.scale,1)||1, f=factorGiro(o), fit=fitDe(o), [fx,fy]=ANCLAS[anclaDe(o)];
+    nw=nw||w; nh=nh||h;
+    const k=fit==="contener"?Math.min(w/nw,h/nh):Math.max(w/nw,h/nh);
+    const aw=(fit==="estirar"?w:nw*k)*s, ah=(fit==="estirar"?h:nh*k)*s, dw=aw*f, dh=ah*f;
+    const ox=num(o.ox)/100*w, oy=num(o.oy)/100*h;
+    return {dx:fx===.5?(w-dw)/2+ox:w/2+(fx*(w-aw)-w/2)*f+ox, dy:fy===.5?(h-dh)/2+oy:h/2+(fy*(h-ah)-h/2)*f+oy, dw, dh,
+      cx:w/2+ox, cy:h/2+oy, giro:o.giro||0};
+  }
+  /* Lo mismo en CSS, que no sabe cuánto mide la foto: object-fit, object-position y transform. */
+  function cssFoto(o){
+    const gir=o.giro||0, s=o.scale, f=factorGiro(o), a=anclaDe(o), [fx,fy]=ANCLAS[a];
+    if(a==="centro")return `object-fit:${FIT[fitDe(o)]};transform:translate(${o.ox}%,${o.oy}%) scale(${s*f})`+(gir?` rotate(${gir}deg)`:"")+";";
+    const px=(fx-.5)*100, py=(fy-.5)*100;
+    return `object-fit:${FIT[fitDe(o)]};object-position:${fx*100}% ${fy*100}%;transform:translate(${o.ox}%,${o.oy}%)`+
+      (gir?` rotate(${gir}deg)`:"")+` scale(${f}) translate(${px}%,${py}%) scale(${s}) translate(${-px}%,${-py}%);`;
+  }
+  /* Hasta dónde se puede correr la foto (en % del marco) sin dejarlo vacío; «contener» ya deja aire y va libre. */
+  function limites(o){
+    const [fx,fy]=ANCLAS[anclaDe(o)], z=Math.max(0,(num(o.scale,1)||1)-1)*100, m=fitDe(o)==="contener"?50:0;
+    return {x0:-Math.max(m,(1-fx)*z),x1:Math.max(m,fx*z),y0:-Math.max(m,(1-fy)*z),y1:Math.max(m,fy*z)};
+  }
+
+  /* ======================== VIÑETA ========================
+     o.filters.vineta={i,r,cx,cy,color}: intensidad 0 a 100, alcance y centro en % del marco. Es un velo radial ENCIMA
+     de la foto y dentro de su recorte, no un filtro: así sale igual en las tres salidas y se edita en Inkscape. Es una
+     elipse con la proporción del marco, o sea un círculo en la caja de 1×1. */
+  function vineta(o){
+    const v=o&&o.filters&&o.filters.vineta, i=v?acotar(num(v.i),0,100)/100:0; if(!i)return null;
+    return {r:acotar(num(v.r,70),5,200)/100, cx:acotar(num(v.cx,50),-50,150)/100, cy:acotar(num(v.cy,50),-50,150)/100,
+      paradas:[[0,0],[.55,0],[.6625,.156],[.775,.5],[.8875,.844],[1,1]].map(([off,a])=>({off,color:`rgba(${["r","g","b"].map(k=>Math.round(partes(v.color||"#000000")[k])).join(",")},${r3(a*i)})`}))};
+  }
+  const cssVineta=v=>`radial-gradient(${r3(v.r*100)}% ${r3(v.r*100)}% at ${r3(v.cx*100)}% ${r3(v.cy*100)}%, ${v.paradas.map(x=>`${x.color} ${r3(x.off*100)}%`).join(", ")})`;
+  function pintarVineta(ctx,v,w,h){ ctx.save(); ctx.scale(w,h);
+    const g=ctx.createRadialGradient(v.cx,v.cy,0,v.cx,v.cy,v.r); v.paradas.forEach(x=>g.addColorStop(x.off,x.color));
+    ctx.fillStyle=g; ctx.fillRect(0,0,1,1); ctx.restore(); }
+
+  /* ======================== LETRA AL ANCHO ========================
+     El mayor cuerpo con el que la línea más larga cabe en op.w. `medir(cuerpo)` da el ancho de esa línea COMO SE PINTA.
+     Se busca por bisección y no con una regla de tres: el espaciado entre letras va en px y no crece con el cuerpo. */
+  function ajustarAlAncho(medir,op){
+    const w=num(op.w), tol=num(op.tol,.1)||.1, min=Math.max(1,num(op.min,8)), max=Math.max(min,num(op.max,999));
+    if(!(w>0))return min;
+    if(!(medir(max)>w))return max;
+    if(medir(min)>w)return min;
+    let lo=min, hi=max;
+    for(let i=0;i<40&&hi-lo>tol;i++){ const m=(lo+hi)/2; if(medir(m)<=w)lo=m; else hi=m; }
+    return lo;
+  }
+
+  /* ======================== EDICIONES DESDE UN ARCHIVO .json ========================
+     Formas que se aceptan: {tipo:"identidad-edicion",edicion} (lo que exporta el editor), {tipo:"identidad-ediciones",
+     ediciones}, una edición suelta {nombre,paginas}, una página suelta {name,doc,objects} (una plantilla exportada) y el
+     respaldo {tipo:"identidad-respaldo",plantillas}. Devuelve siempre una lista; vacía si no reconoce nada.
+     El archivo viene de fuera y el lienzo escribe estos valores en HTML: en todo lo que no es texto escrito se cambian
+     los caracteres que cerrarían un atributo por su par tipográfico. */
+  const TIPOS=["text","shape","icon","image"], LIBRES=new Set(["text","t"]);
+  function limpio(v,k){
+    if(typeof v==="string")return LIBRES.has(k)?v:k==="src"?v.replace(/"/g,"%22"):v.replace(/"/g,"”").replace(/</g,"‹").replace(/>/g,"›");
+    if(Array.isArray(v))return v.map(x=>limpio(x));
+    if(v&&typeof v==="object")return Object.fromEntries(Object.entries(v).filter(([c])=>/^[\w$-]+$/.test(c)&&c!=="__proto__").map(([c,x])=>[c,limpio(x,c)]));
+    return v;
+  }
+  function paginaDe(p){
+    if(!p||typeof p!=="object"||!p.doc||!Array.isArray(p.objects))return null;
+    const w=num(p.doc.w), h=num(p.doc.h); if(!(w>0&&h>0&&w<=20000&&h<=20000))return null;
+    const objects=p.objects.filter(o=>o&&TIPOS.includes(o.type)).map(o=>{ const c=limpio(o);
+      ["x","y","w","h","rot","size"].forEach(k=>{ if(k in c)c[k]=num(c[k]); });
+      if(c.type==="text")c.text=String(c.text??"");
+      if(c.src!=null&&!/^(data:image\/|https?:\/\/|\/|[\w.-]+\/)/i.test(c.src))c.src=null;
+      return c; });
+    const pag={doc:{...limpio(p.doc),w,h},objects,pal:typeof p.pal==="string"?limpio(p.pal):null,palVar:num(p.palVar),palRoles:p.palRoles?limpio(p.palRoles):null};
+    if(!pag.doc.bg||typeof pag.doc.bg!=="object")pag.doc.bg={type:"none"};
+    if(p.nombre)pag.nombre=limpio(String(p.nombre));
+    return pag;
+  }
+  function edicionDe(e,nombre){
+    if(!e||typeof e!=="object")return null;
+    const paginas=(Array.isArray(e.paginas)?e.paginas:[e]).map(paginaDe).filter(Boolean); if(!paginas.length)return null;
+    return {nombre:limpio(String(e.nombre||e.name||nombre||"")).trim()||"Edición importada",paginas,pag:acotar(Math.round(num(e.pag)),0,paginas.length-1)};
+  }
+  function edicionesDe(json,nombre){
+    if(!json||typeof json!=="object")return [];
+    const l=json.tipo==="identidad-edicion"?[json.edicion]:Array.isArray(json)?json
+      :Array.isArray(json.ediciones)?json.ediciones:json.tipo==="identidad-respaldo"&&Array.isArray(json.plantillas)?json.plantillas:[json];
+    return l.map((e,i)=>edicionDe(e,nombre&&l.length>1?nombre+" "+(i+1):nombre)).filter(Boolean);
+  }
+
+  return {num,partes,conAlfa,mezcla,paradas,multiparada,conParadas,deTexto,lineaGradiente,cssDegradado,svgDegradado,canvasDegradado,
+    FIT,ANCLAS,fitDe,anclaDe,cubreGiro,encaje,cssFoto,limites,vineta,cssVineta,pintarVineta,ajustarAlAncho,edicionesDe};
+})();
+</script>
 
 <script>
 /* ╔══════════════════════════════════════════════════════════════╗
@@ -597,17 +808,6 @@ const MEZCLAS=[["normal","Normal"],["multiply","Multiplicar"],["screen","Trama"]
 /* Filtros de imagen completos; los campos nuevos faltan en piezas viejas y valen su neutro. */
 function aHex(c){ if(!c)return "#000000"; if(/^#[0-9a-f]{6}/i.test(c))return c.slice(0,7);
   const m=String(c).match(/(\d+)\D+(\d+)\D+(\d+)/); return m?"#"+[m[1],m[2],m[3]].map(v=>(+v).toString(16).padStart(2,"0")).join(""):"#000000"; }
-/* Giro de la foto DENTRO de su marco (o.giro, en grados; el marco no se mueve).
-   Al girar, una foto que cubría el marco deja sus esquinas al aire: este factor la agranda
-   lo justo para que lo siga cubriendo. Exacto en 0°, 90°, 180° y 270°; en los ángulos
-   intermedios agranda un pelo de más, que es preferible a un filo vacío.
-   Lo usan los TRES pintores (navegador, lienzo y SVG) para no poder discrepar. */
-function cubreGiro(o){
-  const g=((o&&o.giro)||0)%360; if(!g)return 1;
-  const r=g*Math.PI/180, c=Math.abs(Math.cos(r)), n=Math.abs(Math.sin(r));
-  const w=Math.abs(o.w)||1, h=Math.abs(o.h)||1;
-  return c+Math.max(h/w,w/h)*n;
-}
 /* Voltear (2026-12-18): flipX/flipY espejan el objeto sobre su centro, DESPUÉS del giro, como en Canva. Los tres
    pintores lo aplican igual: el navegador (CSS scale), el lienzo (ctx.scale) y el SVG editable (matrix). */
 const VOLTEO_H=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px"><path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7 3 17h6z"/><path d="m15 7 6 10h-6z" fill="currentColor" fill-opacity=".25"/></svg>`;
@@ -683,7 +883,7 @@ const Arco=(()=>{
   function html(o,esc){
     const g=geo(o), id="arco-"+String(o.id||"x").replace(/[^\w-]/g,"");
     let fill=o.color, defs="";
-    if(o.colorG&&o.colorG.on){ defs=`<linearGradient id="${id}-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${o.w}" y2="${g.h}" gradientTransform="rotate(${(o.colorG.angle||90)-90} ${o.w/2} ${g.h/2})"><stop offset="0" stop-color="${o.color}"/><stop offset="1" stop-color="${o.colorG.c2}"/></linearGradient>`; fill=`url(#${id}-g)`; }
+    if(o.colorG&&o.colorG.on){ defs=PiezaGeo.svgDegradado(id+"-g",PiezaGeo.deTexto(o),o.w,g.h); fill=`url(#${id}-g)`; }
     const trazo=o.outline&&o.outline.w>0?` stroke="${o.outline.color}" stroke-width="${o.outline.w*2}" stroke-linejoin="round" paint-order="stroke"`:"";
     const sombra=o.shadow&&o.shadow.on?`filter:drop-shadow(${o.shadow.x}px ${o.shadow.y}px ${o.shadow.blur}px ${o.shadow.color});`:"";
     return `<svg class="txt-arco" width="${o.w}" height="${g.h}" style="display:block;overflow:visible;${sombra}"><defs>${defs}<path id="${id}" d="${g.d}"/></defs>`+
@@ -704,9 +904,7 @@ const Arco=(()=>{
     g.glifos.forEach(q=>{ r2.save(); r2.translate(q.x,q.y); r2.rotate(q.rot); r2.fillText(q.c,0,0); r2.restore(); });
     if(o.color!=="transparent"){
       r2.globalCompositeOperation="source-in";
-      if(o.colorG&&o.colorG.on){ const a=((o.colorG.angle||90)-90)*Math.PI/180, R=Math.max(o.w,g.h)/2;
-        const gr=r2.createLinearGradient(o.w/2-Math.cos(a)*R,g.h/2-Math.sin(a)*R,o.w/2+Math.cos(a)*R,g.h/2+Math.sin(a)*R);
-        gr.addColorStop(0,o.color); gr.addColorStop(1,o.colorG.c2); r2.fillStyle=gr; }
+      if(o.colorG&&o.colorG.on)r2.fillStyle=PiezaGeo.canvasDegradado(r2,PiezaGeo.deTexto(o),o.w,g.h);
       else r2.fillStyle=o.color;
       r2.fillRect(-ox,-oy,W/s,H/s);
       c.setTransform(1,0,0,1,0,0); c.drawImage(rel,0,0);
@@ -1410,8 +1608,8 @@ E.History=(()=>{
 E.Render=(()=>{
   const layer=$("#objlayer"), ab=$("#artboard"), ovl=$("#ovl");
   function bgCss(bg){ return bg.type==="none"?"repeating-conic-gradient(#ddd 0% 25%, #fff 0% 50%) 0 0/22px 22px"
-    : bg.type==="gradient"?`linear-gradient(${bg.angle}deg, ${bg.c1}, ${bg.c2})` : bg.c1; }
-  function fillCss(f){ return f.type==="gradient"?`linear-gradient(${f.angle}deg, ${f.c1}, ${f.c2})`:f.c1; }
+    : bg.type==="gradient"?PiezaGeo.cssDegradado(bg) : bg.c1; }
+  function fillCss(f){ return f.type==="gradient"?PiezaGeo.cssDegradado(f):f.c1; }
   function iconSvg(o){
     const ds=(ICONS[o.icon]||ICONS["map-pin"]).d.map(d=>`<path d="${d}"/>`).join("");
     return `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="${o.color}" stroke-width="${o.sw}" stroke-linecap="round" stroke-linejoin="round">${ds}</svg>`;
@@ -1419,7 +1617,9 @@ E.Render=(()=>{
   function shapeSvg(o){
     const w=o.w,h=o.h,sw=o.stroke.w, half=sw/2;
     const fill=o.fill.type==="none"?"none":(o.fill.type==="gradient"?`url(#g${o.id})`:o.fill.c1);
-    const grad=o.fill.type==="gradient"?`<defs><linearGradient id="g${o.id}" gradientTransform="rotate(${o.fill.angle-90} .5 .5)"><stop offset="0" stop-color="${o.fill.c1}"/><stop offset="1" stop-color="${o.fill.c2}"/></linearGradient></defs>`:"";
+    /* la línea de CSS sobre la caja del objeto, como el canvas (con el giro de una caja unitaria, una diagonal en una
+       caja que no es cuadrada salía con otra inclinación que en el PNG). Un trazado de biblioteca se pinta en 0..100. */
+    const grad=o.fill.type==="gradient"?`<defs>${o.shape==="path"?PiezaGeo.svgDegradado("g"+o.id,o.fill,100,100):PiezaGeo.svgDegradado("g"+o.id,o.fill,w,h)}</defs>`:"";
     const st=`fill="${fill}" stroke="${sw>0?o.stroke.c:"none"}" stroke-width="${sw}"`;
     let body="";
     if(o.shape==="rect")body=`<rect x="${half}" y="${half}" width="${w-sw}" height="${h-sw}" rx="${o.radius}" ${st}/>`;
@@ -1462,7 +1662,7 @@ E.Render=(()=>{
     if(capa==="filoClaro") s+=`color:${(o.outline&&o.outline.color)||T("fondos.blanco")};`;
     else if(capa==="fondo") s+=`color:${colorRelieve};`;
     else if(rellenoCss) s+=rellenoCss;                        // las letras, rellenas de un dibujo o una foto
-    else if(o.colorG&&o.colorG.on) s+=`background:linear-gradient(${o.colorG.angle}deg,${o.color},${o.colorG.c2});-webkit-background-clip:text;background-clip:text;color:transparent;`;
+    else if(o.colorG&&o.colorG.on) s+=`background:${PiezaGeo.cssDegradado(PiezaGeo.deTexto(o))};-webkit-background-clip:text;background-clip:text;color:transparent;`;
     else s+=`color:${o.color};`;
     /* El filo se monta en capas: la keyline oscura por fuera (su grosor incluye al claro, porque
        un trazo de texto se reparte a los dos lados de la letra) y encima el claro. */
@@ -1494,12 +1694,10 @@ E.Render=(()=>{
   function imgHtml(o){
     const r=o.mask==="circle"?"50%":(o.mask==="round"?o.radius+"px":"0"), mk=mascaraCss(o);
     const f=`filter:${filtroCss(o.filters)};`;
-    const gir=o.giro||0;
-    /* translate · scale · rotate se aplican de derecha a izquierda: primero gira sobre su
-       centro, luego el zoom (con el factor que lo hace seguir cubriendo) y al final el encuadre. */
-    const t=`transform:translate(${o.ox}%,${o.oy}%) scale(${o.scale*cubreGiro(o)})`+(gir?` rotate(${gir}deg)`:"")+";";
     if(!o.src)return `<div style="width:100%;height:100%;border-radius:${r};${mk}background:${T("neutral.400")};display:grid;place-items:center;color:${T("neutral.800")};font:600 13px Inter;text-align:center;padding:8px">Doble clic:<br>subir imagen</div>`;
-    return `<div style="width:100%;height:100%;overflow:hidden;border-radius:${r};${mk}"><img src="${o.src}" style="object-fit:cover;${t}${f}"></div>`;
+    const v=PiezaGeo.vineta(o);
+    return `<div style="width:100%;height:100%;overflow:hidden;border-radius:${r};${mk}${v?"position:relative;":""}"><img src="${o.src}" style="${PiezaGeo.cssFoto(o)}${f}">${
+      v?`<div style="position:absolute;inset:0;pointer-events:none;background:${PiezaGeo.cssVineta(v)}"></div>`:""}</div>`;
   }
   function objHtml(o){
     if(o.type==="text"&&Arco.activo(o))return Arco.html(o,escapeHtml);
@@ -1528,6 +1726,7 @@ E.Render=(()=>{
      Va aquí y no dentro de objHtml porque la plantilla lee o.x/o.w antes de llamarlo. */
   function prepara(o){
     if(o.type==="shape"&&o.estilo&&o.estilo!=="recto"&&E.Fondo)E.Fondo.refrescar(o);
+    else if(o.type==="text"&&E.Texto&&E.Texto.conAjuste(o))E.Texto.ajustarCuerpo(o);
     else if(o.type==="text"&&o.autoW&&E.Texto)E.Texto.ajustar(o);
   }
   function all(){
@@ -1985,7 +2184,8 @@ E.Input=(()=>{
     if(deLaEdicion(a))return; commitText(); },0));
   ted.addEventListener("keydown",e=>{
     if(e.key==="Escape"){ e.preventDefault(); const id=editId; cerrarEdicion();
-      const el=$(`#objlayer [data-id="${id}"]`); if(el)el.style.visibility=""; }
+      const el=$(`#objlayer [data-id="${id}"]`); if(el)el.style.visibility="";
+      E.Render.one(id); E.Render.overlay(); }   // la caja y la letra que seguían a lo escrito vuelven a las del texto que queda
     else if((e.ctrlKey||e.metaKey)&&!e.altKey&&/^[biu]$/i.test(e.key)){
       e.preventDefault(); alternar({b:"w",i:"i",u:"u"}[e.key.toLowerCase()]); }
     else if((e.ctrlKey||e.metaKey)&&e.shiftKey&&!e.altKey&&(e.code==="Digit8"||e.code==="Digit7")){
@@ -2031,7 +2231,9 @@ E.Input=(()=>{
   /* Con «a la medida», la caja sigue a la letra mientras se escribe: si solo se ajustara al
      guardar, el texto daría un salto al cerrar el editor. */
   ted.addEventListener("input",()=>{
-    const o=editId!=null&&E.State.byId(editId); if(!o||!o.autoW||!E.Texto)return;
+    const o=editId!=null&&E.State.byId(editId); if(!o||!E.Texto)return;
+    if(E.Texto.conAjuste(o)){ if(E.Texto.ajustarCuerpo(o,ted.innerHTML)){ ted.style.fontSize=o.size+"px"; reubicar(); E.Render.overlay(); } return; }
+    if(!o.autoW)return;
     if(E.Texto.ajustar(o,ted.innerHTML)){ reubicar(); E.Render.overlay(); }
   });
   function commitText(){ if(editId==null)return;
@@ -2127,7 +2329,7 @@ E.Input=(()=>{
     else if(f==="menos"||f==="mas"){
       /* El tamaño es del cuadro entero: un tamaño por tramo movería las líneas de todo el párrafo. */
       const paso=o.size>=48?4:o.size>=24?2:1;
-      o.size=Math.max(6,o.size+(f==="mas"?paso:-paso));
+      E.Texto.aMano(o,o.size+(f==="mas"?paso:-paso));
       const segs=Rico.leer(ted), r=rango()||guardado;
       estiloEditor(o); ted.innerHTML=Rico.html(o,Rico.normalizar(o,segs));
       if(r){ ted.focus(); seleccionar(r); } pintarBarra(); ubicarBarra(); }
@@ -2169,44 +2371,89 @@ E.Color=(()=>{
     const val=typeof opts.value==="string"?{type:"solid",c1:opts.value,c2:T("fondos.blanco"),angle:90}:deep(opts.value);
     pop=document.createElement("div"); pop.className="pop";
     const r=anchor.getBoundingClientRect();
-    pop.style.left=clamp(r.left-100,8,innerWidth-268)+"px";
-    pop.style.top=clamp(r.bottom+8,8,innerHeight-420)+"px";
+    /* dentro de la ventana con su alto de verdad, que crece con las muestras y con «Degradado» */
+    const ubicar=()=>{ pop.style.left=clamp(r.left-100,8,innerWidth-pop.offsetWidth-8)+"px";
+      pop.style.top=Math.max(8,Math.min(r.bottom+8,innerHeight-pop.offsetHeight-8))+"px"; };
     document.body.appendChild(pop);
     let tab=val.type==="gradient"?"grad":"solid";
-    function emit(){ E.State.pushRecent(val.c1); cb(opts.gradient?deep(val):val.c1); paint(); }
+    /* En «Degradado» los controles editan la PARADA elegida (ip); en «Sólido», el color. Una parada guarda su opacidad. */
+    let ip=0;
+    const lista=()=>PiezaGeo.paradas(val);
+    const ponLista=l=>{ const p=PiezaGeo.conParadas(val,l); val.c1=p.c1; val.c2=p.c2; if(p.stops)val.stops=p.stops; else delete val.stops; };
+    const color=()=>tab==="grad"?lista()[ip].color:val.c1;
+    const hex=()=>PiezaGeo.partes(color()).hex;
+    const pon=h=>{ if(tab!=="grad"){ val.c1=h; return; } const l=lista(); l[ip].color=PiezaGeo.conAlfa(h,PiezaGeo.partes(l[ip].color).a); ponLista(l); };
+    const avisar=()=>{ const v=deep(val); if(v.type!=="gradient")delete v.stops; cb(opts.gradient?v:val.c1); };
+    function emit(){ E.State.pushRecent(hex()); avisar(); paint(); }
+    /* mientras se arrastra no se rehace la ventana: se cerraría el selector del sistema y se soltaría el asa */
+    function enVivo(){ avisar(); const b=pop.querySelector(".deg-barra"); if(!b)return;
+      b.style.setProperty("--deg",PiezaGeo.cssDegradado({...val,angle:90}));
+      lista().forEach((s,i)=>{ const a=b.children[i]; if(a){ a.style.left=s.off*100+"%"; a.style.setProperty("--c",s.color); } });
+      const po=pop.querySelector("#cpos"); if(po)po.value=Math.round(lista()[ip].off*100); }
     function chipRow(title,colors){ return `<div class="note" style="margin:8px 0 4px">${title}</div><div class="chips">`+
       colors.map(c=>`<div class="chip" data-c="${c}" title="${c}" style="background:${c}"></div>`).join("")+`</div>`;}
     function paint(){
-      const cur=tab==="grad"?"c2":"c1"; const c=val.c1;
+      const c=hex(), grad=tab==="grad", L=grad?lista():[];
       const {r:R,g:G,b:B}=hex2rgb(c), hsl=rgb2hsl(R,G,B);
       pop.innerHTML=
         (opts.gradient?`<div class="tabs"><button data-t="solid" class="${tab==="solid"?"on":""}">Sólido</button><button data-t="grad" class="${tab==="grad"?"on":""}">Degradado</button></div>`:"")+
-        `<div class="f-row"><input type="color" id="cp1" value="${val.c1}"><input type="text" id="chex" value="${val.c1}" style="width:86px">`+
+        (grad?`<div class="deg-barra" style="--deg:${PiezaGeo.cssDegradado({...val,angle:90})}" title="Toca la barra para añadir un color">${
+            L.map((s,i)=>`<button type="button" class="deg-asa${i===ip?" on":""}" data-i="${i}" style="left:${s.off*100}%;--c:${s.color}" aria-label="Color ${i+1} de ${L.length}, en ${Math.round(s.off*100)} %" aria-pressed="${i===ip}"></button>`).join("")}</div>`+
+          `<div class="f-row"><label>Posición</label><input type="number" id="cpos" min="0" max="100" value="${Math.round(L[ip].off*100)}" style="width:52px">%</div>`+
+          `<div class="f-mini" style="grid-template-columns:1fr 1fr"><button class="mini-btn deg-bot" id="cmas">Añadir color</button><button class="mini-btn deg-bot" id="cmenos" ${L.length>2?"":"disabled"}>Quitar</button></div>`:"")+
+        `<div class="f-row"><input type="color" id="cp1" value="${c}"><input type="text" id="chex" value="${c}" style="width:86px">`+
         `<button class="mini-btn" id="ccopy" title="Copiar">⧉</button>${window.EyeDropper?'<button class="mini-btn" id="ceye" title="Gotero">◉</button>':""}</div>`+
         `<div class="f-row"><label>RGB</label><input type="number" id="cr" value="${R}" style="width:52px"><input type="number" id="cg" value="${G}" style="width:52px"><input type="number" id="cb" value="${B}" style="width:52px"></div>`+
         `<div class="f-row"><label>HSL</label><input type="number" id="ch" value="${hsl.h}" style="width:52px"><input type="number" id="cs" value="${hsl.s}" style="width:52px"><input type="number" id="cl" value="${hsl.l}" style="width:52px"></div>`+
-        (tab==="grad"?`<div class="f-row"><label>Color 2</label><input type="color" id="cp2" value="${val.c2}"><input type="number" id="cang" value="${val.angle}" style="width:60px" title="Ángulo">°</div>`:"")+
-        (isOrange(val.c1)?`<div class="note warn">Naranja: color de otro partido (F6 §10)</div>`:"")+
+        (grad?`<div class="f-row"><label>Opacidad</label><input type="number" id="calfa" min="0" max="100" value="${Math.round(PiezaGeo.partes(color()).a*100)}" style="width:52px">%</div>`+
+          `<div class="f-row"><label>Ángulo</label><input type="number" id="cang" value="${val.angle??90}" style="width:60px">°</div>`:"")+
+        (isOrange(c)?`<div class="note warn">Naranja: color de otro partido (F6 §10)</div>`:"")+
         chipRow("Puka (rojo)",Object.values(BRAND.puka))+
         chipRow("Q'illu (amarillo)",Object.values(BRAND.qillu))+
         chipRow("Neutros",[...Object.values(BRAND.neutro),BRAND.extra.blanco])+
         chipRow("Alternativos (tema vívido)",[BRAND.extra.vivo,BRAND.extra.oro])+
         (E.State.st.recent.length?chipRow("Recientes",E.State.st.recent):"");
-      pop.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;val.type=tab==="grad"?"gradient":"solid";emit();});
-      pop.querySelector("#cp1").oninput=e=>{val.c1=e.target.value.toUpperCase();emit();};
+      pop.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;val.type=tab==="grad"?"gradient":"solid";ip=0;emit();ubicar();});
+      pop.querySelector("#cp1").oninput=e=>{pon(e.target.value.toUpperCase());pop.querySelector("#chex").value=hex();enVivo();};
+      pop.querySelector("#cp1").onchange=()=>emit();
       pop.querySelector("#chex").onchange=e=>{let v=e.target.value.trim();if(!v.startsWith("#"))v="#"+v;
-        if(/^#[0-9a-fA-F]{3,6}$/.test(v)){val.c1=v.toUpperCase();emit();}};
+        if(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)){pon(PiezaGeo.partes(v).hex);emit();}};
       ["cr","cg","cb"].forEach((id,i)=>pop.querySelector("#"+id).onchange=()=>{
-        val.c1=rgb2hex(+pop.querySelector("#cr").value,+pop.querySelector("#cg").value,+pop.querySelector("#cb").value);emit();});
+        pon(rgb2hex(+pop.querySelector("#cr").value,+pop.querySelector("#cg").value,+pop.querySelector("#cb").value));emit();});
       ["ch","cs","cl"].forEach(id=>pop.querySelector("#"+id).onchange=()=>{
-        val.c1=hsl2hex(+pop.querySelector("#ch").value,+pop.querySelector("#cs").value,+pop.querySelector("#cl").value);emit();});
-      pop.querySelector("#ccopy").onclick=()=>{navigator.clipboard?.writeText(val.c1);toast("Color copiado: "+val.c1);};
-      const eye=pop.querySelector("#ceye"); if(eye)eye.onclick=async()=>{try{const r=await new EyeDropper().open();val.c1=r.sRGBHex.toUpperCase();emit();}catch(_){}};
-      if(tab==="grad"){ pop.querySelector("#cp2").oninput=e=>{val.c2=e.target.value.toUpperCase();emit();};
-        pop.querySelector("#cang").onchange=e=>{val.angle=+e.target.value;emit();}; }
-      pop.querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{val.c1=ch.dataset.c;emit();});
+        pon(hsl2hex(+pop.querySelector("#ch").value,+pop.querySelector("#cs").value,+pop.querySelector("#cl").value));emit();});
+      pop.querySelector("#ccopy").onclick=()=>{navigator.clipboard?.writeText(hex());toast("Color copiado: "+hex());};
+      const eye=pop.querySelector("#ceye"); if(eye)eye.onclick=async()=>{try{const r=await new EyeDropper().open();pon(r.sRGBHex.toUpperCase());emit();}catch(_){}};
+      if(grad)enlazarBarra();
+      pop.querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{pon(PiezaGeo.partes(ch.dataset.c).hex);emit();});
     }
-    paint();
+    /* una parada nueva toma el color que el degradado ya tiene ahí: añadirla no cambia el dibujo */
+    function anadir(t){ const l=lista(), k=l.findIndex(s=>s.off>t), j=k<0?l.length-1:Math.max(1,k), a=l[j-1], b=l[j];
+      t=clamp(t,a.off,b.off);
+      l.splice(j,0,{off:t,color:PiezaGeo.mezcla(a.color,b.color,b.off>a.off?(t-a.off)/(b.off-a.off):.5)}); ip=j; ponLista(l); emit(); }
+    function mover(t){ const l=lista(); l[ip].off=clamp(t,ip?l[ip-1].off:0,ip<l.length-1?l[ip+1].off:1); ponLista(l); }
+    function enlazarBarra(){
+      const q=s=>pop.querySelector(s), barra=q(".deg-barra");
+      const en=e=>{ const c=barra.getBoundingClientRect(); return clamp((e.clientX-c.left)/c.width,0,1); };
+      barra.onclick=e=>{ if(e.target===barra)anadir(en(e)); };
+      barra.querySelectorAll(".deg-asa").forEach((a,i)=>{ let x0=null, movio=false;
+        a.onpointerdown=e=>{ e.preventDefault(); ip=i; x0=e.clientX; movio=false; a.setPointerCapture(e.pointerId); };
+        a.onpointermove=e=>{ if(x0==null||(!movio&&Math.abs(e.clientX-x0)<4))return; movio=true; mover(en(e)); enVivo(); };
+        a.onpointerup=()=>{ if(x0==null)return; x0=null; if(movio)emit(); else paint(); enfocar(); };
+        a.onpointercancel=()=>{ x0=null; paint(); };
+        a.onfocus=()=>{ if(ip!==i&&x0==null){ ip=i; paint(); enfocar(); } };
+        a.onkeydown=e=>{ const d={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
+          if(d){ e.preventDefault(); e.stopPropagation(); mover(lista()[ip].off+d*(e.shiftKey?.1:.01)); emit(); enfocar(); }
+          else if(e.key==="Delete"||e.key==="Backspace"){ e.preventDefault(); e.stopPropagation(); quitar(); } }; });
+      const enfocar=()=>{ const a=q(".deg-asa.on"); if(a)a.focus({preventScroll:true}); };
+      const quitar=()=>{ const l=lista(); if(l.length<3)return; l.splice(ip,1); ip=Math.min(ip,l.length-1); ponLista(l); emit(); enfocar(); };
+      q("#cmas").onclick=()=>{ const l=lista(), j=Math.min(ip,l.length-2); anadir((l[j].off+l[j+1].off)/2); };
+      q("#cmenos").onclick=quitar;
+      q("#cpos").onchange=e=>{ mover((+e.target.value||0)/100); emit(); };
+      q("#calfa").onchange=e=>{ const l=lista(); l[ip].color=PiezaGeo.conAlfa(l[ip].color,clamp(+e.target.value||0,0,100)/100); ponLista(l); emit(); };
+      q("#cang").onchange=e=>{ val.angle=+e.target.value||0; emit(); };
+    }
+    paint(); ubicar();
     setTimeout(()=>addEventListener("pointerdown",outside),0);
     function outside(e){ if(pop&&!pop.contains(e.target)){close();removeEventListener("pointerdown",outside);
       E.History.snap("Color");} }
@@ -2216,7 +2463,7 @@ E.Color=(()=>{
     const b=document.createElement("button"); b.className="sw-btn";
     const css=typeof value==="string"?value:E.Render.bgCss(value);
     b.style.background=css;
-    b.onclick=()=>open(b,{value,gradient},v=>{ b.style.background=typeof v==="string"?v:E.Render.bgCss(v); cb(v); });
+    b.onclick=()=>open(b,{value,gradient},v=>{ value=v; b.style.background=typeof v==="string"?v:E.Render.bgCss(v); cb(v); });
     return b;
   }
   return {open,swatchBtn,isOrange};
@@ -2259,19 +2506,23 @@ E.Pal=(()=>{
     cand.forEach(c=>c.p=puntos(c.R)+c.pref);
     return cand.sort((a,b)=>b.p-a.p)[0].R;
   }
+  /* las paradas del medio de un degradado, por su rol; los extremos son c1 y c2 */
+  function mapParadas(p,cur,tgt,orden){ if(p&&Array.isArray(p.stops))p.stops=p.stops.map(s=>({...s,color:map(s.color,cur,tgt,null,orden)})); }
   function remap(cur,tgt){
     const st=E.State.st, bg=st.doc.bg;
     const c1=bg.c1, c2=bg.c2;
     bg.c1=map(c1,cur,tgt,"bg",PRI_RELLENO);
     // un fondo liso (o un degradado de un solo color) sigue siendo liso: su segundo color es el primero
     bg.c2=(bg.type!=="gradient"||eq(c2,c1))?bg.c1:map(c2,cur,tgt,"deep",PRI_RELLENO);
+    mapParadas(bg,cur,tgt,PRI_RELLENO);
     st.objects.forEach(o=>{
       if(o.type==="text"){ o.color=map(o.color,cur,tgt,null,PRI_TEXTO);
-        if(o.colorG)o.colorG.c2=map(o.colorG.c2,cur,tgt,null,PRI_TEXTO);
+        if(o.colorG){ o.colorG.c2=map(o.colorG.c2,cur,tgt,null,PRI_TEXTO); mapParadas(o.colorG,cur,tgt,PRI_TEXTO); }
         if(o.outline)o.outline.color=map(o.outline.color,cur,tgt,null,PRI_TEXTO); }
       if(o.type==="shape"){ const f1=o.fill.c1, f2=o.fill.c2;
         o.fill.c1=map(f1,cur,tgt,null,PRI_RELLENO);
         o.fill.c2=(o.fill.type!=="gradient"||eq(f2,f1))?o.fill.c1:map(f2,cur,tgt,null,PRI_RELLENO);
+        mapParadas(o.fill,cur,tgt,PRI_RELLENO);
         o.stroke.c=map(o.stroke.c,cur,tgt); }
       if(o.type==="icon")o.color=map(o.color,cur,tgt,null,PRI_TEXTO);
     });
@@ -2547,7 +2798,43 @@ E.Texto=(()=>{
   }
   /* Encender o apagar «a la medida»: al encenderlo, el ancho de ahora pasa a ser el tope. */
   function medida(o,on){ o.autoW=!!on; if(on)o.wTope=o.w; else o.wTope=null; return o; }
-  return {ancho,ajustar,medida};
+  /* LETRA AL ANCHO (o.ajuste={on,min,max}): al revés que «a la medida», la caja manda y el cuerpo se recalcula para que
+     la línea más larga la llene. El largo se busca con las medidas del canvas, que no cuestan reflujo, y se confirma con
+     las del navegador; con tramos, o con el dibujo por letra, se mide directo en el navegador. Las dos salidas quedan
+     con la línea entera. No va con el arco, donde o.w no es una caja. */
+  const conAjuste=o=>!!(o&&o.type==="text"&&o.ajuste&&o.ajuste.on&&!Arco.activo(o));
+  const memoriaC=new WeakMap();
+  const fuenteLista=o=>{ try{ return document.fonts.check(`${o.italic?"italic ":""}${o.weight} 16px '${o.font}'`); }catch(_){ return true; } };
+  function ajustarCuerpo(o,html){
+    if(!conAjuste(o))return false;
+    const escrito=html!=null?html.replace(/<[^>]*>|&nbsp;/g,""):String(o.text||""); if(!escrito.trim())return false;
+    const f=html!=null?null:[firma({...o,size:0}),o.w,o.ajuste.min,o.ajuste.max,fuenteLista(o)].join("\u0001"), m=memoriaC.get(o);
+    let s;
+    if(f&&m&&m.f===f)s=m.s;
+    else {
+      const op={w:o.w-2,min:o.ajuste.min||8,max:o.ajuste.max||Math.max(24,Math.round(o.w*1.4))};
+      const pagina=t=>{ const d=caja({...o,size:t},html,"white-space:pre;width:max-content;max-width:none;");
+        const w=d.getBoundingClientRect().width-(o.ls>0?o.ls:0); d.remove(); return w; };
+      const simple=html==null&&!Rico.de(o)&&!(E.Titular&&E.Titular.porLetra(o));
+      s=PiezaGeo.ajustarAlAncho(simple?t=>anchoCanvas({...o,size:t}):pagina,op);
+      const lineas=html==null?String(o.text).split("\n").length:0;
+      for(let i=0;i<12&&s>op.min;i++){ const w=pagina(s);
+        if(w>op.w)s=Math.max(op.min,s*Math.min(.995,op.w/w));
+        else if(lineas&&renglones({...o,size:s},html,o.w)>lineas)s=Math.max(op.min,s*.99);
+        else break; }
+      s=Math.floor(s*10)/10;
+      if(f)memoriaC.set(o,{f,s});
+    }
+    if(s===o.size)return false;
+    o.size=s; return true;
+  }
+  /* Encender deja de pegar la caja a la letra: mandarían las dos cosas a la vez. */
+  function alAncho(o,on){ if(on){ medida(o,false); o.ajuste={...(o.ajuste||{}),on:true}; ajustarCuerpo(o); } else if(o.ajuste)o.ajuste={...o.ajuste,on:false}; return o; }
+  /* Un tamaño puesto a mano manda: apaga el ajuste, que si no lo desharía al pintar. */
+  function aMano(o,size){ if(o.ajuste&&o.ajuste.on){ alAncho(o,false); toast("Tamaño a mano: se apagó «Letra al ancho»"); } o.size=Math.max(6,size); return o; }
+  /* una fuente que termina de llegar cambia el ancho de la letra */
+  try{ document.fonts.addEventListener("loadingdone",()=>{ if(E.State.st.objects.some(conAjuste))E.Render.all(); }); }catch(_){}
+  return {ancho,ajustar,medida,conAjuste,ajustarCuerpo,alAncho,aMano};
 })();
 
 /* ===================== ACABADOS DEL FONDO ======================
@@ -3681,6 +3968,7 @@ E.Panels=(()=>{
       lp.innerHTML=`<div class="p-title">Mis ediciones (${E.Ediciones.lista().length})</div>
         <button class="p-btn" id="edi-nueva" style="width:100%">＋ Nueva edición en blanco</button>
         <button class="p-btn" id="edi-svg" style="width:100%;margin-top:6px" title="Abre como edición nueva un SVG exportado como «SVG editable (Inkscape)» y trabajado en Inkscape">⬆ Importar SVG de Inkscape</button>
+        <button class="p-btn" id="edi-json" style="width:100%;margin-top:6px" title="Abre como edición nueva una edición descargada en .json (o una plantilla o un respaldo)">⬆ Importar edición (.json)</button>
         ${act?`<p class="note" style="margin:8px 0 4px">Editando ahora: <b>${esc(act.nombre)}</b> · ${act.paginas.length} pág.</p>`:``}
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin:8px 0">${chip("recientes","Recientes")}${chip("favoritos","★ Favoritos")}${chip("archivados","Archivados")}</div>
         <div id="edi-lista"></div>
@@ -3696,6 +3984,7 @@ E.Panels=(()=>{
               ${act&&act.id!==e.id?`<button data-eact="unir" data-i="${e.id}" title="Sus páginas pasan a ser páginas de la pieza abierta">Unir aquí</button>`:""}
               <button data-eact="fav" data-i="${e.id}">${e.favorito?"★":"☆"}</button>
               <button data-eact="arch" data-i="${e.id}">${e.archivado?"Restaurar":"Archivar"}</button>
+              <button data-eact="json" data-i="${e.id}" title="Baja la edición en un archivo .json, con sus páginas y sus fotos dentro">Descargar</button>
               <button data-eact="del" data-i="${e.id}">Eliminar</button></div></div></div>`).join("")
         : `<p class="note">No hay ediciones ${filtro==="favoritos"?"favoritas":filtro==="archivados"?"archivadas":"aún"}. Empieza a trabajar y se guardará sola.</p>`;
       lp.querySelector("#edi-nueva").onclick=()=>{ E.Ediciones.sincronizar();
@@ -3703,6 +3992,7 @@ E.Panels=(()=>{
         E.Render.all(); E.Ediciones.nueva("Edición · "+new Date().toLocaleDateString("es-PE"));
         E.History.snap("Nueva edición"); paint(); toast("Nueva edición en blanco ✓"); };
       lp.querySelector("#edi-svg").onclick=()=>E.SvgImport.elegir();
+      lp.querySelector("#edi-json").onclick=()=>E.Ediciones.elegirJson();
       lp.querySelectorAll("[data-edifiltro]").forEach(b=>b.onclick=()=>{ E.Panels._ediFiltro=b.dataset.edifiltro; paint(); });
       lp.querySelectorAll("[data-edi]").forEach(c=>c.onclick=e=>{ if(e.target.dataset.eact)return; E.Ediciones.abrir(c.dataset.edi); paint(); });
       lp.querySelectorAll("[data-eact]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); const id=b.dataset.i, a=b.dataset.eact;
@@ -3711,6 +4001,7 @@ E.Panels=(()=>{
         else if(a==="unir"){E.Ediciones.unirAqui(id);}
         else if(a==="fav"){E.Ediciones.favorito(id);}
         else if(a==="arch"){E.Ediciones.archivar(id);}
+        else if(a==="json"){E.Ediciones.exportarJson(id);return;}
         else if(a==="del"){ if(confirm("¿Eliminar esta edición? No se puede deshacer."))E.Ediciones.borrar(id); }
         paint(); });
     }
@@ -3814,7 +4105,7 @@ E.Panels=(()=>{
         const base=NEW.shape({shape:s==="round"?"rect":s});
         if(s==="round")base.radius=24;
         if(s==="line"||s==="arrow"){base.h=40;base.w=420;base.stroke={c:acc,w:6};base.fill.type="none";base.palRole="brandA";base.palRoleEn="stroke";}
-        else{ base.fill.c1=base.fill.c2=acc; base.palRole="brandA"; }   // sigue la paleta
+        else{ base.fill.c1=base.fill.c2=acc; delete base.fill.stops; base.palRole="brandA"; }   // sigue la paleta
         add(base);
       });
       const grid=lp.querySelector("#shpgrid"), cbar=lp.querySelector("#shpcats");
@@ -4285,8 +4576,9 @@ E.Props=(()=>{
           <button class="mini-btn ${o.align==="right"?"on":""}" data-a2="right">⟹</button>
           <button class="mini-btn ${o.align==="justify"?"on":""}" data-a2="justify" title="Justificado">☰</button><span></span></div>
         <div class="f-mini">
-          <button class="mini-btn ${o.autoW?"on":""}" data-tw="medida" title="La caja sigue a la letra, sin pasar del ancho que tiene ahora: sin aire alrededor que se lleve los clics de la foto que está debajo">⇔ A la medida</button>
-          <button class="mini-btn" data-tw="ahora" title="Ajustar la caja al texto ahora, una sola vez">Ajustar ahora</button></div>`+
+          <button class="mini-btn ${o.autoW&&!E.Texto.conAjuste(o)?"on":""}" data-tw="medida" title="La caja sigue a la letra, sin pasar del ancho que tiene ahora: sin aire alrededor que se lleve los clics de la foto que está debajo">⇔ A la medida</button>
+          <button class="mini-btn" data-tw="ahora" title="Ajustar la caja al texto ahora, una sola vez">Ajustar ahora</button>
+          <button class="mini-btn ${E.Texto.conAjuste(o)?"on":""}" data-tw="ancho" ${Arco.activo(o)?"disabled":""} style="grid-column:span 2" title="El tamaño se recalcula para que la línea más larga llene el ancho de la caja">Letra al ancho</button></div>`+
         row("Color","<span id='t-color'></span>"+`<label style="width:auto" title="Degradado">Grad.</label><input type="checkbox" id="t-grad" ${o.colorG.on?"checked":""}>`)+
         row("Interlínea",`<input type="number" id="t-lh" value="${o.lh}" step="0.05" style="width:64px">`+
             `<label style="width:auto">Espaciado</label>`+num("t-ls",o.ls,52))+
@@ -4321,6 +4613,9 @@ E.Props=(()=>{
           <option value="circle" ${o.mask==="circle"?"selected":""}>Círculo</option>
           ${o.maskD?`<option value="path" ${o.mask==="path"?"selected":""}>Forma del marco</option>`:""}</select></div>`+
         (o.mask==="round"?row("Radio",num("m-radius",o.radius)):"")+
+        row("Encaje",`<select id="m-fit" style="flex:1" title="Cómo entra la foto en su marco"><option value="cubrir">Cubrir el marco</option><option value="contener">Mostrarla entera</option><option value="estirar">Estirar</option></select>`+
+          `<div class="ancla" role="group" aria-label="Punto de la foto que se respeta">${Object.keys(PiezaGeo.ANCLAS).map(k=>{ const t=k.replace("-izq"," a la izquierda").replace("-der"," a la derecha");
+            return `<button type="button" data-ancla="${k}" class="${PiezaGeo.anclaDe(o)===k?"on":""}" aria-pressed="${PiezaGeo.anclaDe(o)===k}" title="Respetar: ${t}" aria-label="Respetar: ${t}"></button>`; }).join("")}</div>`)+
         row("Zoom",`<input type="range" id="m-scale" min="100" max="300" value="${o.scale*100}" style="flex:1">`)+
         row("Posición",num("m-ox",o.ox,52)+num("m-oy",o.oy,52))+
         row("Giro",`<input type="range" id="m-giro" min="-180" max="180" step="1" value="${o.giro||0}" style="flex:1"><b id="m-girov" style="min-width:38px;text-align:right">${o.giro||0}°</b>`)+
@@ -4338,6 +4633,10 @@ E.Props=(()=>{
         row("Sepia",`<input type="range" id="m-sepia" min="0" max="100" value="${o.filters.sepia||0}" style="flex:1">`)+
         row("Invertir",`<input type="range" id="m-inv" min="0" max="100" value="${o.filters.inv||0}" style="flex:1">`)+
         row("Desenfoque",`<input type="range" id="m-blur" min="0" max="60" value="${o.filters.blur||0}" style="flex:1">`)+
+        (()=>{ const v=(o.filters||{}).vineta||{}, on=v.i>0;
+          return row("Viñeta",`<input type="range" id="m-vi" min="0" max="100" value="${v.i||0}" style="flex:1" title="Oscurece los bordes del marco">`)+
+            (on?row("Alcance",`<input type="range" id="m-vr" min="30" max="130" value="${v.r??70}" style="flex:1" title="Cuánto centro queda limpio"><input type="color" id="m-vc" value="${aHex(v.color)}" title="Color de la viñeta">`)+
+              row("Centro",num("m-vx",v.cx??50,52)+num("m-vy",v.cy??50,52)+`<span class="note" style="margin:0">% del marco</span>`):""); })()+
         `<div class="f-mini"><button class="mini-btn" data-fl="bn">B/N</button><button class="mini-btn" data-fl="calido">Cálido</button><button class="mini-btn" data-fl="doc">Documental</button><button class="mini-btn" data-fl="reset">Reset</button></div>`+
         (()=>{ const mej=o.mejora, srv=E.Mejora.activo();
           let s=`<div class="p-title" style="margin-top:10px">Mejora de calidad</div>`;
@@ -4432,12 +4731,12 @@ E.Props=(()=>{
       TITULARES.forEach(([ft])=>Fuentes.cargar(ft));   // que cada botón se vea con su propia letra
       body.querySelectorAll("[data-fnt]").forEach(b=>b.onclick=()=>{
         const ft=b.dataset.fnt; Fuentes.cargar(ft).then(()=>{o.font=ft;commit("Fuente");refresh();}); });
-      B("t-size").onchange=e=>{o.size=+e.target.value;commit();};
+      B("t-size").onchange=e=>{E.Texto.aMano(o,+e.target.value||o.size);commit();refresh();};
       B("t-weight").onchange=e=>{o.weight=+e.target.value;commit();};
       body.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{o[b.dataset.t]=!o[b.dataset.t];commit();refresh();});
       body.querySelectorAll("[data-a2]").forEach(b=>b.onclick=()=>{o.align=b.dataset.a2;commit();refresh();});
-      B("t-color").appendChild(E.Color.swatchBtn(o.colorG.on?{type:"gradient",c1:o.color,c2:o.colorG.c2,angle:o.colorG.angle}:o.color,true,v=>{
-        if(typeof v==="string"){o.color=v;o.colorG.on=false;} else {o.color=v.c1;o.colorG={on:v.type==="gradient",c2:v.c2,angle:v.angle};}
+      B("t-color").appendChild(E.Color.swatchBtn(o.colorG.on?PiezaGeo.deTexto(o):o.color,true,v=>{
+        if(typeof v==="string"){o.color=v;o.colorG.on=false;} else {o.color=v.c1;o.colorG={on:v.type==="gradient",c2:v.c2,angle:v.angle,...(v.stops?{stops:v.stops}:{})};}
         E.Render.all();}));
       B("t-grad").onchange=e=>{o.colorG.on=e.target.checked;commit();};
       B("t-lh").onchange=e=>{o.lh=+e.target.value;commit();};
@@ -4448,6 +4747,8 @@ E.Props=(()=>{
       B("t-shcolor").onchange=e=>{o.shadow.color=e.target.value;o.shadow.on=true;commit();};
       E.Titular.enganchar(body,o,commit,refresh);
       body.querySelectorAll("[data-tw]").forEach(b=>b.onclick=()=>{
+        if(b.dataset.tw==="ancho"){ E.Texto.alAncho(o,!E.Texto.conAjuste(o)); commit("Letra al ancho"); refresh(); return; }
+        if(o.ajuste&&o.ajuste.on)E.Texto.alAncho(o,false);
         if(b.dataset.tw==="medida")E.Texto.medida(o,!o.autoW);
         else { o.wTope=o.w; E.Texto.ajustar(o); }   // una vez: el tope queda en el ancho de antes
         commit("A la medida"); refresh(); });
@@ -4482,16 +4783,25 @@ E.Props=(()=>{
         if(d===0)o.giro=0;                                  // «Sin giro» es absoluto; los demás, relativos
         else{ let v=(((o.giro||0)+d+180)%360+360)%360-180; o.giro=v===-180?180:v; }
         commit("Girar la foto");refresh();});
+      B("m-fit").value=PiezaGeo.fitDe(o);
+      B("m-fit").onchange=e=>{ if(e.target.value==="cubrir")delete o.fit; else o.fit=e.target.value; commit("Encaje de la foto"); refresh(); };
+      body.querySelectorAll("[data-ancla]").forEach(b=>b.onclick=()=>{ if(b.dataset.ancla==="centro")delete o.ancla; else o.ancla=b.dataset.ancla;
+        commit("Anclaje de la foto"); refresh(); });
+      const vin=(k,v)=>{ const a=(o.filters||{}).vineta||{r:70,cx:50,cy:50,color:"#000000"}; o.filters={...o.filters,vineta:{...a,[k]:v}}; };
+      live("m-vi",el=>vin("i",+el.value)); B("m-vi").onchange=()=>{ if(!(o.filters.vineta&&o.filters.vineta.i>0)){ o.filters={...o.filters}; delete o.filters.vineta; } E.History.snap("Viñeta"); refresh(); };
+      live("m-vr",el=>vin("r",+el.value)); live("m-vc",el=>vin("color",el.value.toUpperCase()));
+      live("m-vx",el=>vin("cx",+el.value)); live("m-vy",el=>vin("cy",+el.value));
       live("m-br",el=>o.filters.br=+el.value); live("m-ct",el=>o.filters.ct=+el.value);
       live("m-sat",el=>o.filters.sat=+el.value); live("m-blur",el=>o.filters.blur=+el.value);
       live("m-hue",el=>o.filters.hue=+el.value); live("m-gris",el=>o.filters.gris=+el.value);
       live("m-sepia",el=>o.filters.sepia=+el.value); live("m-inv",el=>o.filters.inv=+el.value);
       body.querySelectorAll("[data-fl]").forEach(b=>b.onclick=()=>{
-        const k=b.dataset.fl;
+        const k=b.dataset.fl, v=(o.filters||{}).vineta;
         if(k==="bn")o.filters={br:104,ct:108,sat:0,blur:0};
         if(k==="calido")o.filters={br:104,ct:104,sat:112,blur:0};
         if(k==="doc")o.filters={br:100,ct:112,sat:92,blur:0};
         if(k==="reset")o.filters={br:100,ct:100,sat:100,blur:0,hue:0,gris:0,sepia:0,inv:0};
+        if(v&&k!=="reset")o.filters.vineta=v;               // un preajuste cambia el color, no la viñeta
         commit("Filtro");refresh();});
     }
   }
@@ -5280,6 +5590,52 @@ E.Ediciones=(()=>{
     c.nombre=e.nombre.replace(/ \(copia.*\)$/,"")+" (copia)"; c.fecha=Date.now(); c.favorito=false; c.archivado=false;
     (c.paginas||[]).forEach(p=>(p.objects||[]).forEach(o=>{ o.id=uid(); }));   // capas nuevas: la copia es otra pieza
     const a=lista(); a.unshift(c); guardarLista(a); toast("Edición duplicada: "+c.nombre); return c; }
+  /* ---- una edición en un archivo .json ---- Lleva sus fotos dentro: en otra máquina, sus rutas no existen. */
+  async function archivoDe(id){
+    if(actual&&actual.id===id)sincronizar();
+    const e=(actual&&actual.id===id)?actual:lista().find(x=>x.id===id); if(!e)return null;
+    const c=deep(e); let faltan=0;
+    (c.paginas||[]).forEach(p=>{ if(p)delete p.origen; });
+    const visitar=async v=>{ if(!v||typeof v!=="object")return;
+      for(const k of Object.keys(v)){
+        if(k==="src"&&typeof v[k]==="string"&&v[k]&&!v[k].startsWith("data:")){
+          try{ const d=await E.Banco.fuenteADataURL(v[k]); if(!/^data:image\//.test(d))throw 0; v[k]=d; }catch(_){ faltan++; } }
+        else await visitar(v[k]); } };
+    await visitar(c.paginas);
+    return {faltan,json:{tipo:"identidad-edicion",version:1,fecha:new Date().toISOString(),edicion:{nombre:c.nombre,pag:c.pag||0,paginas:c.paginas}}};
+  }
+  async function exportarJson(id){
+    const r=await archivoDe(id); if(!r)return;
+    const a=document.createElement("a"), u=URL.createObjectURL(new Blob([JSON.stringify(r.json)],{type:"application/json"}));
+    a.href=u; a.download=(r.json.edicion.nombre.replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").toLowerCase()||"edicion")+".edicion.json";
+    a.click(); setTimeout(()=>URL.revokeObjectURL(u),60000);
+    toast(r.faltan?`Edición descargada, pero ${r.faltan===1?"una foto no se pudo leer y va":r.faltan+" fotos no se pudieron leer y van"} solo con su ruta`:"Edición descargada con sus fotos ✓");
+  }
+  /* Lo importado es SIEMPRE otra pieza: ids nuevos de edición, página y capa, y sin tema, para que la regla de un tema,
+     una pieza no la una sola ni pise la original si sigue aquí. Devuelve cuántas entraron. */
+  function importarJson(json,nombre){
+    const nuevas=PiezaGeo.edicionesDe(json,nombre); if(!nuevas.length)return 0;
+    if(pendiente())persistir();
+    const t=Date.now(), eds=nuevas.map(n=>({id:"e"+t+"-"+Math.floor(Math.random()*1e9),nombre:n.nombre,fecha:t,mod:t,favorito:false,archivado:false,tema:"",pag:n.pag,
+      paginas:n.paginas.map(p=>{ sanearPagina(p); const ids={};
+        const objects=p.objects.map(o=>{ const c=completar(o); c.id=uid(); if(o.id)ids[o.id]=c.id; return c; });
+        objects.forEach(o=>{ if(o.resalteDe)o.resalteDe=ids[o.resalteDe]||o.resalteDe; });
+        return {...p,objects,id:pidNuevo()}; })}));
+    guardarLista([...eds,...lista()]); abrir(eds[0].id);
+    return eds.length;
+  }
+  /* una capa escrita a mano puede venir sin algún campo: se le ponen los de fábrica, salvo los que cambian el dibujo */
+  function completar(o){ const b=NEW[o.type]({}); if(o.type==="text"){ delete b.autoW; delete b.wTope; }
+    const c={...b,...o}; ["fill","stroke","shadow","outline","colorG","filters"].forEach(k=>{ if(b[k])c[k]={...b[k],...(o[k]||{})}; });
+    return c; }
+  function elegirJson(){
+    const i=document.createElement("input"); i.type="file"; i.accept=".json,application/json";
+    i.onchange=async()=>{ const f=i.files[0]; if(!f)return; let n=0;
+      try{ n=importarJson(JSON.parse(await f.text()),f.name.replace(/(\.edicion|\.pieza)?\.json$/i,"")); }catch(_){ n=0; }
+      toast(n?(n>1?n+" ediciones importadas ✓":"Edición importada ✓"):"Ese archivo no es una edición del editor");
+      if(n)E.Panels.paint(); };
+    i.click();
+  }
   /* `mod` = cuándo cambió por última vez (el servidor, al fusionar, deja la más reciente
      de cada edición); `fecha` ya cambia en cada autoguardado, `mod` cubre lo demás. */
   function renombrar(id,nombre){ nombre=(nombre||"").trim(); if(!nombre)return; const t=Date.now();
@@ -5571,7 +5927,7 @@ E.Ediciones=(()=>{
     const dup=bar.querySelector("#pg-dup"); if(dup)dup.onclick=()=>nuevaPagina(true);
     const del=bar.querySelector("#pg-del"); if(del)del.onclick=()=>borrarPagina();
   }
-  return {lista,nueva,abrir,duplicar,renombrar,favorito,archivar,borrar,
+  return {lista,nueva,abrir,duplicar,renombrar,favorito,archivar,borrar,archivoDe,exportarJson,importarJson,elegirJson,
     nuevaPagina,irPagina,borrarPagina,moverPagina,persistir,autosave,pendiente,actualGuardada,pintarPaginas,sincronizar,
     temaDe,agruparPorTema,resolver,unirAqui,separarPagina,nombrarPagina,sanearColores,sanearPagina,fijarReciente,
     anotarBase,reglaFusion,apuntarCapasBorradas,
@@ -5763,11 +6119,6 @@ E.Vivo=(()=>{
 
 /* ============================ EXPORT =========================== */
 E.Export=(()=>{
-  /* La línea de un linear-gradient de CSS (ángulo de CSS) en una caja w×h, para createLinearGradient: pasa por el
-     centro y mide |w·sen θ|+|h·cos θ|, como en el lienzo. Antes medía el lado mayor: un velo vertical en una caja ancha
-     (1080×470) se estiraba a 1080 y se veía solo su tramo del medio, con un corte duro abajo (2026-11-23). */
-  function lineaGradiente(w,h,ang,x0=0,y0=0){ const a=(ang-90)*Math.PI/180, c=Math.cos(a), sn=Math.sin(a),
-    r=(Math.abs(w*c)+Math.abs(h*sn))/2, cx=x0+w/2, cy=y0+h/2; return [cx-c*r,cy-sn*r,cx+c*r,cy+sn*r]; }
   /* La línea base de la línea i de un texto, como la pone CSS: cada línea mide size·lh y el contenido de la fuente
      (ascendente A + descendente D) va centrado en ella (medio interlineado arriba y abajo). Antes era size·0,8: en
      Inter (A ≈ 0,97) el texto salía de 5 a 10 px más arriba que en el lienzo y se despegaba de sus cajas (2026-11-23). */
@@ -5820,10 +6171,9 @@ E.Export=(()=>{
       ctx.font=`${o.italic?"italic ":""}${o.weight} ${size}px '${o.font}', sans-serif`;
       try{ctx.letterSpacing=(o.ls*s)+"px";}catch(_){}
       const txt=o.upper?o.text.toUpperCase():o.text;
-      const lines=wrap(ctx,txt,o.w*s);
+      const lines=wrap(ctx,txt,o.w*s*(E.Texto.conAjuste(o)?1.01:1));   // la letra al ancho llena la caja: un pelo de holgura al redondear
       let fill=o.color;
-      if(o.colorG&&o.colorG.on){ const g=ctx.createLinearGradient(0,0,o.w*s,o.h*s);
-        g.addColorStop(0,o.color); g.addColorStop(1,o.colorG.c2); fill=g; }
+      if(o.colorG&&o.colorG.on)fill=PiezaGeo.canvasDegradado(ctx,PiezaGeo.deTexto(o),o.w*s,o.h*s);
       if(o.shadow&&o.shadow.on){ ctx.shadowColor=o.shadow.color; ctx.shadowBlur=o.shadow.blur*s;
         ctx.shadowOffsetX=o.shadow.x*s; ctx.shadowOffsetY=o.shadow.y*s; }
       ctx.textBaseline="alphabetic";
@@ -5902,9 +6252,7 @@ E.Export=(()=>{
         const p2=new Path2D(o.d);
         if(o.fill.type!=="none"){
           let fp=o.fill.c1;
-          if(o.fill.type==="gradient"){
-            const g=ctx.createLinearGradient(...lineaGradiente(100,100,o.fill.angle));
-            g.addColorStop(0,o.fill.c1);g.addColorStop(1,o.fill.c2);fp=g;}
+          if(o.fill.type==="gradient")fp=PiezaGeo.canvasDegradado(ctx,o.fill,100,100);
           if(o.shadow&&o.shadow.on){ctx.shadowColor=o.shadow.color;ctx.shadowBlur=o.shadow.blur*s*100/Math.max(w,h);
             ctx.shadowOffsetX=o.shadow.x*s*100/Math.max(w,h);ctx.shadowOffsetY=o.shadow.y*s*100/Math.max(w,h);}
           ctx.fillStyle=fp; ctx.fill(p2);
@@ -5914,9 +6262,7 @@ E.Export=(()=>{
       }
       let fill=null;
       if(o.fill.type==="solid")fill=o.fill.c1;
-      if(o.fill.type==="gradient"){
-        const g=ctx.createLinearGradient(...lineaGradiente(w,h,o.fill.angle));
-        g.addColorStop(0,o.fill.c1);g.addColorStop(1,o.fill.c2);fill=g;}
+      if(o.fill.type==="gradient")fill=PiezaGeo.canvasDegradado(ctx,o.fill,w,h);
       if(o.shadow&&o.shadow.on){ctx.shadowColor=o.shadow.color;ctx.shadowBlur=o.shadow.blur*s;
         ctx.shadowOffsetX=o.shadow.x*s;ctx.shadowOffsetY=o.shadow.y*s;}
       ctx.beginPath();
@@ -5953,14 +6299,12 @@ E.Export=(()=>{
       const im=imgs[o.id];
       if(im){
         try{ctx.filter=filtroCss(o.filters,s);}catch(_){}
-        const cover=Math.max(w/im.width,h/im.height)*o.scale*cubreGiro(o);
-        const dw=im.width*cover,dh=im.height*cover, gir=o.giro||0;
-        if(gir){ ctx.save();
-          ctx.translate(w/2+o.ox/100*w, h/2+o.oy/100*h);   // centro de la foto = centro del marco + encuadre
-          ctx.rotate(gir*Math.PI/180);
-          ctx.drawImage(im,-dw/2,-dh/2,dw,dh); ctx.restore(); }
-        else ctx.drawImage(im,(w-dw)/2+o.ox/100*w,(h-dh)/2+o.oy/100*h,dw,dh);
+        const q=PiezaGeo.encaje({...o,w,h},im.width,im.height);
+        if(q.giro){ ctx.save(); ctx.translate(q.cx,q.cy); ctx.rotate(q.giro*Math.PI/180);
+          ctx.drawImage(im,q.dx-q.cx,q.dy-q.cy,q.dw,q.dh); ctx.restore(); }
+        else ctx.drawImage(im,q.dx,q.dy,q.dw,q.dh);
         ctx.filter="none";
+        const v=PiezaGeo.vineta(o); if(v)PiezaGeo.pintarVineta(ctx,v,w,h);
       } else { ctx.fillStyle=T("neutral.400"); ctx.fillRect(0,0,w,h); }
     }
     ctx.restore();
@@ -5972,9 +6316,7 @@ E.Export=(()=>{
     const ctx=cv.getContext("2d");
     if(!transparent&&st.doc.bg.type!=="none"){
       let fill=st.doc.bg.c1;
-      if(st.doc.bg.type==="gradient"){
-        const g=ctx.createLinearGradient(...lineaGradiente(W,H,st.doc.bg.angle));
-        g.addColorStop(0,st.doc.bg.c1);g.addColorStop(1,st.doc.bg.c2);fill=g;}
+      if(st.doc.bg.type==="gradient")fill=PiezaGeo.canvasDegradado(ctx,st.doc.bg,W,H);
       ctx.fillStyle=fill; ctx.fillRect(0,0,W,H);
     }
     st.objects.forEach(o=>{ if(!o.hidden&&o.id!==omitir) drawObj(ctx,o,scale,imgs); });
@@ -6021,18 +6363,28 @@ E.Export=(()=>{
     return cv;
   }
   function dl(href,name){ const a=document.createElement("a"); a.href=href; a.download=name; a.click(); }
+  /* Las reglas del lienzo que colocan las capas: fuera del editor no hay hoja de estilos, y sin ellas salían apiladas. */
+  const CSS_CAPAS="*{box-sizing:border-box;margin:0;padding:0}#objlayer{position:absolute;inset:0;overflow:hidden}.obj{position:absolute}.obj>svg{display:block}"+
+    ".obj .txt{white-space:pre-wrap;word-wrap:break-word;width:100%}.obj img{width:100%;height:100%;display:block}";
+  /* …y las fotos, dentro: en el lienzo van por su ruta, que fuera del estudio no existe. */
+  async function svgCompleto(){ const d=new DOMParser().parseFromString(svgString(),"image/svg+xml");
+    for(const im of d.querySelectorAll("img")){ const s=im.getAttribute("src"); if(!s||s.startsWith("data:"))continue;
+      try{ im.setAttribute("src",await E.Banco.fuenteADataURL(s)); }catch(_){} }
+    return new XMLSerializer().serializeToString(d); }
   function svgString(){
     /* SVG fiel al lienzo vía foreignObject (renderiza en navegadores).
        Para editar vectores en Illustrator/Inkscape, preferir PNG 3× o PDF. */
     const st=E.State.st;
     let defs="",bg="";
     if(st.doc.bg.type!=="none"){
-      if(st.doc.bg.type==="gradient"){defs+=`<linearGradient id="bgg" gradientTransform="rotate(${st.doc.bg.angle-90} .5 .5)"><stop offset="0" stop-color="${st.doc.bg.c1}"/><stop offset="1" stop-color="${st.doc.bg.c2}"/></linearGradient>`;
+      if(st.doc.bg.type==="gradient"){defs+=PiezaGeo.svgDegradado("bgg",st.doc.bg,st.doc.w,st.doc.h);
         bg=`<rect width="100%" height="100%" fill="url(#bgg)"/>`;}
       else bg=`<rect width="100%" height="100%" fill="${st.doc.bg.c1}"/>`;
     }
-    const inner=$("#objlayer").outerHTML;
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${st.doc.w}" height="${st.doc.h}" viewBox="0 0 ${st.doc.w} ${st.doc.h}"><defs>${defs}</defs>${bg}<foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${st.doc.w}px;height:${st.doc.h}px">${inner}</div></foreignObject></svg>`;
+    /* escrito como XML: con outerHTML, una foto (<img> sin cerrar) dejaba un SVG que ningún programa abría */
+    const capa=$("#objlayer").cloneNode(true); capa.removeAttribute("style");   // con E.Fiel, la del lienzo va a opacidad 0
+    const inner=new XMLSerializer().serializeToString(capa);
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${st.doc.w}" height="${st.doc.h}" viewBox="0 0 ${st.doc.w} ${st.doc.h}"><defs>${defs}</defs><style>${CSS_CAPAS}</style>${bg}<foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${st.doc.w}px;height:${st.doc.h}px">${inner}</div></foreignObject></svg>`;
   }
   /* Nombre único por segundo: AAAAMMDD_HHMMSS_editor (hora local). Evita que
      dos exportaciones se pisen. El lote añade _NN por foto. */
@@ -6195,7 +6547,7 @@ E.Export=(()=>{
             try{ await E.Avz.exportarPaginas({fmt,scale,q,tr,todas:todas(),nombre:name}); }
             finally{ $("#x-go").disabled=false; $("#x-go").textContent="Exportar"; }
           }
-          else if(fmt==="svg"){ dl("data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svgString()),name+".svg"); }
+          else if(fmt==="svg"){ dl("data:image/svg+xml;charset=utf-8,"+encodeURIComponent(await svgCompleto()),name+".svg"); }
           else if(fmt==="svg-ink"){ const r=await E.SvgEditable.descargar(name);
             if(r.fuera.length)setTimeout(()=>toast(`SVG editable ✓ · ${r.fuera.length} color(es) fuera de los tokens: ${r.fuera.join(", ")}`),2300); }
           else { const cv=await renderCanvas({scale,transparent:tr&&fmt!=="jpg"});
@@ -6234,9 +6586,7 @@ E.Export=(()=>{
     const ctx=cv.getContext("2d");
     if(doc.bg && doc.bg.type!=="none"){
       let fill=doc.bg.c1;
-      if(doc.bg.type==="gradient"){
-        const g=ctx.createLinearGradient(...lineaGradiente(W,H,doc.bg.angle));
-        g.addColorStop(0,doc.bg.c1);g.addColorStop(1,doc.bg.c2);fill=g;}
+      if(doc.bg.type==="gradient")fill=PiezaGeo.canvasDegradado(ctx,doc.bg,W,H);
       ctx.fillStyle=fill; ctx.fillRect(0,0,W,H);
     }
     const imgs={};
@@ -6267,8 +6617,7 @@ E.Export=(()=>{
     ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.globalCompositeOperation="source-over"; ctx.clearRect(0,0,W,H);
     if(fondo){
       if(doc.bg&&doc.bg.type!=="none"){ let fill=doc.bg.c1;
-        if(doc.bg.type==="gradient"){ const g=ctx.createLinearGradient(...lineaGradiente(W,H,doc.bg.angle));
-          g.addColorStop(0,doc.bg.c1); g.addColorStop(1,doc.bg.c2); fill=g; }
+        if(doc.bg.type==="gradient")fill=PiezaGeo.canvasDegradado(ctx,doc.bg,W,H);
         ctx.fillStyle=fill; ctx.fillRect(0,0,W,H); }
       else { ctx.fillStyle=T("fondos.blanco"); ctx.fillRect(0,0,W,H); }   // un video no tiene transparencia
     }
@@ -6291,7 +6640,7 @@ E.Export=(()=>{
     });
     ctx.restore();
   }
-  return {openModal,renderCanvas,renderEstado,prepararFotogramas,pintarFotograma,filtro:FILTRO};
+  return {openModal,svgString,svgCompleto,renderCanvas,renderEstado,prepararFotogramas,pintarFotograma,filtro:FILTRO};
 })();
 
 /* ===================== SVG EDITABLE (puente web → Inkscape) =====================
@@ -6343,18 +6692,11 @@ E.SvgEditable=(()=>{
     return `<stop offset="${off}" style="stop-color:${hex||T("excepcionales.negro")};stop-opacity:${n(hex?a:0)}"`+
       (tok?` identidad:token="${tok}"`:"")+`/>`;
   }
-  /* Degradado CSS linear-gradient(<ángulo>) exacto sobre una caja (coordenadas absolutas). */
-  function gradCss(ctx,id,ang,c1,c2,x,y,w,h){
-    const a=ang*Math.PI/180, dx=Math.sin(a), dy=-Math.cos(a), L=Math.abs(w*dx)+Math.abs(h*dy);
-    const cx=x+w/2, cy=y+h/2;
-    ctx.defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n(cx-dx*L/2)}" y1="${n(cy-dy*L/2)}" x2="${n(cx+dx*L/2)}" y2="${n(cy+dy*L/2)}">`+
-      parada(ctx,0,c1)+parada(ctx,1,c2)+`</linearGradient>`);
-    return `url(#${id})`;
-  }
-  /* Degradado de las formas: el mismo que pinta el lienzo (caja del objeto, giro ang-90). */
-  function gradForma(ctx,id,f){
-    ctx.defs.push(`<linearGradient id="${id}" gradientTransform="rotate(${n(f.angle-90)} .5 .5)">`+
-      parada(ctx,0,f.c1)+parada(ctx,1,f.c2)+`</linearGradient>`);
+  /* Degradado CSS linear-gradient(<ángulo>) exacto sobre una caja (en las unidades del elemento que lo usa). */
+  function gradCss(ctx,id,p,x,y,w,h){
+    const [x1,y1,x2,y2]=PiezaGeo.lineaGradiente(w,h,PiezaGeo.num(p.angle,90),x,y);
+    ctx.defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}">`+
+      PiezaGeo.paradas(p).map(q=>parada(ctx,n(q.off),q.color)).join("")+`</linearGradient>`);
     return `url(#${id})`;
   }
   /* Sombra (CSS drop-shadow / text-shadow) como filtro SVG que Inkscape edita. */
@@ -6435,7 +6777,7 @@ E.SvgEditable=(()=>{
     const g=Arco.geo(o), id="arco-"+o.id;
     ctx.defs.push(`<path id="${esc(id)}" d="${g.d}" transform="translate(${n(o.x)} ${n(o.y)})" inkscape:label="Arco del texto"/>`);
     let relleno;
-    if(o.colorG&&o.colorG.on) relleno=`fill:${gradCss(ctx,"grad-"+o.id,o.colorG.angle,o.color,o.colorG.c2,o.x,o.y,o.w,o.h)}`;
+    if(o.colorG&&o.colorG.on) relleno=`fill:${gradCss(ctx,"grad-"+o.id,PiezaGeo.deTexto(o),o.x,o.y,o.w,o.h)}`;
     else relleno=pintura(ctx,o.color,"fill");
     const est=[`font-family:'${o.font}'`,`font-weight:${o.weight}`,`font-size:${n(o.size)}px`,`font-style:${o.italic?"italic":"normal"}`,
       `letter-spacing:${n(o.ls)}px`,"text-anchor:middle",relleno];
@@ -6454,7 +6796,7 @@ E.SvgEditable=(()=>{
     let relleno;
     const pat=E.Titular&&E.Titular.activo(o)?E.Titular.defsSvg(ctx,o):null;
     if(pat) relleno=`fill:${pat}`;
-    else if(o.colorG&&o.colorG.on) relleno=`fill:${gradCss(ctx,"grad-"+o.id,o.colorG.angle,o.color,o.colorG.c2,o.x,o.y,o.w,o.h)}`;
+    else if(o.colorG&&o.colorG.on) relleno=`fill:${gradCss(ctx,"grad-"+o.id,PiezaGeo.deTexto(o),o.x,o.y,o.w,o.h)}`;
     else relleno=pintura(ctx,o.color,"fill");
     const est=[`font-family:'${o.font}'`,`font-weight:${o.weight}`,`font-size:${n(o.size)}px`,
       `font-style:${o.italic?"italic":"normal"}`,`line-height:${n(o.lh)}`,`letter-spacing:${n(o.ls)}px`,
@@ -6496,7 +6838,7 @@ E.SvgEditable=(()=>{
   /* ---- FORMAS: la misma geometría que shapeSvg() del lienzo ---- */
   function forma(ctx,o){
     const sw=o.stroke.w, half=sw/2, x=o.x, y=o.y, w=o.w, h=o.h;
-    const relleno=o.fill.type==="none"?"fill:none":o.fill.type==="gradient"?`fill:${gradForma(ctx,"grad-"+o.id,o.fill)}`:pintura(ctx,o.fill.c1,"fill");
+    const relleno=o.fill.type==="none"?"fill:none":o.fill.type==="gradient"?`fill:${o.shape==="path"?gradCss(ctx,"grad-"+o.id,o.fill,0,0,100,100):gradCss(ctx,"grad-"+o.id,o.fill,x,y,w,h)}`:pintura(ctx,o.fill.c1,"fill");
     const contorno=sw>0?`${pintura(ctx,o.stroke.c,"stroke")};stroke-width:${n(sw)}`:"stroke:none";
     const fx=o.shadow&&o.shadow.on?` filter="${sombra(ctx,"fx-"+o.id,o.shadow)}"`:"";
     ctx.huellas[o.id]={x:n(x),y:n(y),w:n(w),h:n(h),rot:n(o.rot||0),opacity:n(o.opacity??1),
@@ -6561,9 +6903,7 @@ E.SvgEditable=(()=>{
         (o.mask==="round"?` rx="${n(o.radius)}"`:"")+`/>`+
         `<text xml:space="preserve" style="font-family:'Inter';font-weight:600;font-size:13px;text-anchor:middle;${pintura(ctx,T("neutral.800"),"fill")}" x="${n(x+w/2)}" y="${n(y+h/2+4)}">Imagen</text></g>`;
     }
-    const nw=img.naturalWidth||w, nh=img.naturalHeight||h, k=Math.max(w/nw,h/nh);
-    const dw=nw*k, dh=nh*k, s=(o.scale||1)*cubreGiro(o);
-    const ix=x+w/2+((w-dw)/2-w/2)*s+(o.ox||0)*w/100, iy=y+h/2+((h-dh)/2-h/2)*s+(o.oy||0)*h/100;
+    const q=PiezaGeo.encaje(o,img.naturalWidth,img.naturalHeight);
     let clip;
     if(o.mask==="circle")clip=`<ellipse cx="${n(x+w/2)}" cy="${n(y+h/2)}" rx="${n(w/2)}" ry="${n(h/2)}"/>`;
     else if(o.mask==="path"&&o.maskD)clip=`<path transform="translate(${n(x)} ${n(y)}) scale(${n(w/100)} ${n(h/100)})" d="${esc(o.maskD)}"/>`;
@@ -6581,11 +6921,13 @@ E.SvgEditable=(()=>{
       ctx.defs.push(`<filter id="fx-${esc(o.id)}" x="0" y="0" width="1" height="1" style="color-interpolation-filters:sRGB" inkscape:label="Ajustes de foto">${p.join("")}</filter>`);
       fattr=` filter="url(#fx-${esc(o.id)})"`;
     }
-    /* El centro de la foto colocada es exactamente (centro del marco + encuadre), así que
-       girar sobre ese punto es girarla sobre sí misma: igual que en el navegador y en el lienzo. */
-    const gir=o.giro||0;
-    const tgir=gir?` transform="rotate(${n(gir)} ${n(x+w/2+(o.ox||0)*w/100)} ${n(y+h/2+(o.oy||0)*h/100)})"`:"";
-    return `<g ${at} clip-path="url(#clip-${esc(o.id)})"><image x="${n(ix)}" y="${n(iy)}" width="${n(dw*s)}" height="${n(dh*s)}" preserveAspectRatio="none"${tgir}${fattr} xlink:href="${esc(href)}"/></g>`;
+    const tgir=q.giro?` transform="rotate(${n(q.giro)} ${n(x+q.cx)} ${n(y+q.cy)})"`:"";
+    /* La viñeta: un rectángulo del tamaño del marco con un degradado radial en la caja de 1×1. */
+    const v=PiezaGeo.vineta(o); let velo="";
+    if(v){ ctx.defs.push(`<radialGradient id="vin-${esc(o.id)}" gradientUnits="objectBoundingBox" cx="${n(v.cx)}" cy="${n(v.cy)}" fx="${n(v.cx)}" fy="${n(v.cy)}" r="${n(v.r)}" inkscape:label="Viñeta">`+
+        v.paradas.map(p=>parada(ctx,n(p.off),p.color)).join("")+`</radialGradient>`);
+      velo=`<rect identidad:vineta="true" inkscape:label="Viñeta" style="fill:url(#vin-${esc(o.id)});stroke:none" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/>`; }
+    return `<g ${at} clip-path="url(#clip-${esc(o.id)})"><image x="${n(x+q.dx)}" y="${n(y+q.dy)}" width="${n(q.dw)}" height="${n(q.dh)}" preserveAspectRatio="none"${tgir}${fattr} xlink:href="${esc(href)}"/>${velo}</g>`;
   }
 
   function objeto(ctx,o,imgs,hrefs){
@@ -6618,7 +6960,7 @@ E.SvgEditable=(()=>{
     /* Fondo del documento (capa bloqueada) */
     let fondo="";
     if(doc.bg&&doc.bg.type!=="none"){
-      const f=doc.bg.type==="gradient"?`fill:${gradCss(ctx,"grad-fondo",doc.bg.angle,doc.bg.c1,doc.bg.c2,0,0,W,H)}`:pintura(ctx,doc.bg.c1,"fill");
+      const f=doc.bg.type==="gradient"?`fill:${gradCss(ctx,"grad-fondo",doc.bg,0,0,W,H)}`:pintura(ctx,doc.bg.c1,"fill");
       fondo=`<rect id="fondo" inkscape:label="Fondo" style="${f};stroke:none" x="0" y="0" width="${n(W)}" height="${n(H)}"/>`;
     }
     /* Objetos en orden de apilamiento; los de un mismo grupo CONTIGUOS van en un <g>. */
@@ -6819,22 +7161,28 @@ E.SvgImport=(()=>{
       if(!st.length)return {type:"none"};
       if(st.length===1||g.getAttributeNS(NS_INK,"swatch")==="solid"){ const c=aHex(getComputedStyle(st[0]).stopColor)||{hex:T("excepcionales.negro"),a:1};
         return {type:"solid",c1:conAlfa(c.hex,c.a*num(getComputedStyle(st[0]).stopOpacity||1)*op),token:st.length===1}; }
-      const c1=parada(st[0]), c2=parada(st[st.length-1]);
+      /* todas las paradas, en su lugar; Inkscape deja escribir el offset como número o como porcentaje */
+      const off=(s,i)=>{ const t=s.getAttribute("offset"); return t==null?i/(st.length-1):num(t)/(/%/.test(t)?100:1); };
+      const {c1,c2,stops}=PiezaGeo.conParadas({},st.map((s,i)=>({off:off(s,i),color:parada(s)})));
       let angle=null;
       if(g.getAttribute("gradientUnits")==="userSpaceOnUse"&&g.hasAttribute("x1")){
         const dx=num(g.getAttribute("x2"))-num(g.getAttribute("x1")), dy=num(g.getAttribute("y2"))-num(g.getAttribute("y1"));
         angle=((Math.atan2(dx,-dy)*180/Math.PI)+360)%360; }
       else { const t=(g.getAttribute("gradientTransform")||"").match(/rotate\(\s*([-\d.]+)/); if(t)angle=(num(t[1])+90+360)%360; }
-      return {type:"gradient",c1,c2,angle,id:g.id};
+      return {type:"gradient",c1,c2,angle,id:g.id,...(stops?{stops}:{})};
     }
     const c=aHex(v); return c?{type:"solid",c1:conAlfa(c.hex,c.a*op)}:{type:"none"};
   }
   const mismoColor=(a,b)=>{ const x=aHex(a),y=aHex(b); return x&&y?x.hex===y.hex&&casi(x.a,y.a,0.01):a===b; };
+  /* ¿el degradado leído es el que ya tenía? (mismos colores en los mismos puntos) */
+  const mismasParadas=(a,b)=>{ const x=PiezaGeo.paradas(a), y=PiezaGeo.paradas(b);
+    return x.length===y.length&&x.every((s,i)=>casi(s.off,y[i].off,.005)&&mismoColor(s.color,y[i].color)); };
+  const conLista=p=>p.stops?{stops:p.stops}:{};
   function aplicarRelleno(o,p){   // o.fill del editor con lo leído; respeta el valor original si es el mismo color
     if(p.type==="none"){ o.fill={...o.fill,type:"none"}; return; }
     if(p.type==="solid"){ if(!(o.fill.type==="solid"&&mismoColor(o.fill.c1,p.c1)))o.fill={...o.fill,type:"solid",c1:p.c1,c2:p.c1}; return; }
-    const ig=o.fill.type==="gradient"&&mismoColor(o.fill.c1,p.c1)&&mismoColor(o.fill.c2,p.c2);
-    if(!ig)o.fill={type:"gradient",c1:p.c1,c2:p.c2,angle:p.angle??(o.fill.angle||90)};
+    const ig=o.fill.type==="gradient"&&mismasParadas(o.fill,p);
+    if(!ig)o.fill={type:"gradient",c1:p.c1,c2:p.c2,angle:r2(p.angle??(o.fill.angle||90)),...conLista(p)};
     else if(p.angle!=null&&p.id!=="grad-"+o.id&&!casi(o.fill.angle,p.angle,0.5))o.fill={...o.fill,angle:r2(p.angle)};
   }
 
@@ -6889,6 +7237,8 @@ E.SvgImport=(()=>{
       let rot=Math.atan2(Mc.b,Mc.a)*180/Math.PI; if(Math.abs(rot)<1e-6)rot=0;
       fijar(o,{x:c.x-ic*s/2,y:c.y-h*s/2,w:ic*s,h:h*s,rot});
       if(!casi(o.size,fc*s,0.01))o.size=r2(fc*s);
+      /* otro cuerpo en la misma caja es un tamaño puesto a mano: manda sobre «Letra al ancho» */
+      if(o.ajuste&&o.ajuste.on&&!casi(o.size/o0.size,o.w/o0.w,.01))o.ajuste={...o.ajuste,on:false};
       const fam=familia(cs); if(fam&&fam!==o.font)o.font=fam;
       const pw=pesoN(cs.fontWeight); if(pw!==o.weight)o.weight=pw;
       o.italic=cs.fontStyle==="italic";
@@ -6900,7 +7250,8 @@ E.SvgImport=(()=>{
       if(!(o.upper?txt===o.text.toUpperCase():txt===o.text))o.text=txt;
       const p=pintura(cur,"fill",raiz);
       if(p.type==="solid"){ if(!mismoColor(o.color,p.c1)){o.color=p.c1;} if(o.colorG)o.colorG.on=false; }
-      else if(p.type==="gradient"){ o.colorG={on:true,c2:p.c2,angle:p.angle??90}; if(!mismoColor(o.color,p.c1))o.color=p.c1; }
+      else if(p.type==="gradient"){ const ya=o.colorG&&o.colorG.on&&mismasParadas(PiezaGeo.deTexto(o),p)&&(p.angle==null||casi(o.colorG.angle,p.angle,.5));
+        if(!ya){ o.colorG={on:true,c2:p.c2,angle:r2(p.angle??90),...conLista(p)}; if(!mismoColor(o.color,p.c1))o.color=p.c1; } }
       const st=pintura(cur,"stroke",raiz);
       o.outline=st.type==="solid"?{w:r2(num(cs.strokeWidth)),color:st.c1}:{w:0,color:o.outline?.color||T("neutral.900")};
       if(!cur.getAttribute("filter")&&o.shadow)o.shadow={...o.shadow,on:false};
@@ -6920,12 +7271,14 @@ E.SvgImport=(()=>{
           /* la foto se movió o escaló DENTRO de su recorte: se recalcula el encuadre del editor */
           /* la foto interior está en las coordenadas locales del grupo = la caja ORIGINAL */
           const ii=await cargarImg(o.src), w=o0.w, h=o0.h;
-          const nw=ii?ii.naturalWidth:w, nh=ii?ii.naturalHeight:h, kk=Math.max(w/nw,h/nh), dw=nw*kk, dh=nh*kk;
-          const s=g("width")/dw/cubreGiro({giro:o.giro,w:w,h:h});
-          const ox=(g("x")-o0.x-w/2-((w-dw)/2-w/2)*s)*100/w, oy=(g("y")-o0.y-h/2-((h-dh)/2-h/2)*s)*100/h;
+          const nw=ii?ii.naturalWidth:w, nh=ii?ii.naturalHeight:h, en=s=>PiezaGeo.encaje({...o0,scale:s,ox:0,oy:0},nw,nh);
+          const s=g("width")/en(1).dw, q=en(s);
+          const ox=(g("x")-o0.x-q.dx)*100/w, oy=(g("y")-o0.y-q.dy)*100/h;
           o.scale=r2(s*1000)/1000; o.ox=r2(ox); o.oy=r2(oy);
         }
       }
+      const velo=r=>[...r.querySelectorAll("rect")].some(e=>e.getAttributeNS(NS_ID,"vineta")==="true");
+      if(o.filters&&o.filters.vineta&&velo(ref)&&!velo(cur)){ o.filters={...o.filters}; delete o.filters.vineta; }   // se borró en Inkscape
       if(o.src&&ref.getAttribute("clip-path")&&!cur.getAttribute("clip-path"))
         avisos.push(`«${o.name}»: se quitó el recorte en Inkscape; se conserva la máscara del editor`);
       return o;
@@ -7065,7 +7418,7 @@ E.SvgImport=(()=>{
         if(!fondo)doc.bg={...doc.bg,type:"none"};
         else { const p=pintura(fondo,"fill",raiz);
           if(p.type==="solid"){ if(!(doc.bg.type==="solid"&&mismoColor(doc.bg.c1,p.c1)))doc.bg={...doc.bg,type:"solid",c1:p.c1}; }
-          else if(p.type==="gradient"){ if(!(doc.bg.type==="gradient"&&mismoColor(doc.bg.c1,p.c1)&&mismoColor(doc.bg.c2,p.c2)))doc.bg={type:"gradient",c1:p.c1,c2:p.c2,angle:r2(p.angle??180)}; }
+          else if(p.type==="gradient"){ if(!(doc.bg.type==="gradient"&&mismasParadas(doc.bg,p)))doc.bg={type:"gradient",c1:p.c1,c2:p.c2,angle:r2(p.angle??180),...conLista(p)}; }
           else doc.bg={...doc.bg,type:"none"}; }
         if(cur.W!==meta.doc.w||cur.H!==meta.doc.h)informe.avisos.push(`El tamaño de página cambió en Inkscape: ${meta.doc.w}×${meta.doc.h} → ${cur.W}×${cur.H}`);
         return {pieza:{doc,objects:salida,pal:meta.pal,palVar:meta.palVar||0,palRoles:meta.palRoles||null},informe,
@@ -7928,16 +8281,16 @@ E.Marcos=(()=>{
           o.color=_sobre(tgt[o.palRoleContraste]); n++; return;
         }
         if(o.palRoleClaro && tgt[o.palRoleClaro]){ const nu=claroDe(tgt,o.palRoleClaro);
-          if(o.fill){o.fill.c1=nu;o.fill.c2=nu;} n++; return; }
+          if(o.fill){o.fill.c1=nu;o.fill.c2=nu;delete o.fill.stops;} n++; return; }
         if(o.palRoleOscuro && tgt[o.palRoleOscuro]){ const nu=oscuroDe(tgt,o.palRoleOscuro);
-          if(o.fill){o.fill.c1=nu;o.fill.c2=nu;} n++; return; }
+          if(o.fill){o.fill.c1=nu;o.fill.c2=nu;delete o.fill.stops;} n++; return; }
         if(o.palRoleTxtClaro && tgt[o.palRoleTxtClaro]){ o.color=_sobre(claroDe(tgt,o.palRoleTxtClaro)); n++; return; }
         if(o.palRoleTxtOscuro && tgt[o.palRoleTxtOscuro]){ o.color=_sobre(oscuroDe(tgt,o.palRoleTxtOscuro)); n++; return; }
         if(o.palRoleAcento && tgt[o.palRoleAcento]){
           const nu=acentoSobre(tgt,o.palRoleAcento);
           if(o.palRoleEn==="stroke"){ if(o.stroke)o.stroke.c=nu; }
           else if(o.type==="text"||o.type==="icon")o.color=nu;
-          else if(o.fill){ o.fill.c1=nu; o.fill.c2=nu; }
+          else if(o.fill){ o.fill.c1=nu;o.fill.c2=nu;delete o.fill.stops; }
           n++; return;
         }
         const rol=o.palRole; if(!rol||!tgt[rol])return;
@@ -7947,7 +8300,7 @@ E.Marcos=(()=>{
         const nuevo=tgt[rol];
         if(o.palRoleEn==="stroke"){ if(o.stroke)o.stroke.c=nuevo; }
         else if(o.type==="text"||o.type==="icon")o.color=nuevo;
-        else if(o.fill){ o.fill.c1=nuevo; o.fill.c2=nuevo; }
+        else if(o.fill){ o.fill.c1=nuevo;o.fill.c2=nuevo;delete o.fill.stops; }
         n++;
       });
       if(n)E.Render.all();

@@ -72,13 +72,22 @@ E.Tpl={brand:[{name:"El Dato · 1,000"}],mine:()=>[]};`;
       },
       CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
       document: { getElementById: id => (id === "store-alerta" ? alerta : null), createElement: nodo, body: cuerpo },
-      fetch: pedir, navigator: {}, Blob, URLSearchParams, setTimeout, clearTimeout, console,
+      fetch: pedir, navigator: {}, Blob, Response, URLSearchParams, setTimeout, clearTimeout, console,
       toast: t => avisos.push(t), icono: () => "", deep: x => JSON.parse(JSON.stringify(x)),
       uid: () => Math.random().toString(36).slice(2),
       $: () => ({ dataset: {} }),
     };
     vm.createContext(ctx);
     vm.runInContext(STUBS + "\n" + STORE + "\n" + HISTORIA + "\n" + EDICIONES + "\nthis.E=E;", ctx);
+    // E.Store.boot() se traga cualquier fallo y sigue «sin servidor»: si al contexto le falta un global del navegador que
+    // el editor empezó a usar, nada se guarda y la prueba falla lejos de la causa. Con el servidor arriba, eso se dice aquí.
+    const arrancar = ctx.E.Store.boot;
+    ctx.E.Store.boot = async () => {
+      const activo = await arrancar();
+      if (!activo && !red.caida) throw new Error("E.Store.boot() arrancó sin servidor y el servidor responde: "
+        + "¿editor.html usa un global del navegador que este contexto no tiene?");
+      return activo;
+    };
     ctx.E._ls = ls;
     ctx.E._red = red;
     ctx.E._avisos = avisos;
